@@ -1,0 +1,566 @@
+<!-- ... existing code ... -->
+    body {
+      font-family: var(--font-sans);
+      background-color: #181a1f;
+      color: #e2e8f0;
+      overflow: hidden;
+    }
+
+    /* 閲覧のみモード時の編集UI制御 */
+    body.viewer-mode .viewer-hide {
+      display: none !important;
+    }
+    body.viewer-mode #active-slide-container [contenteditable="true"],
+    body.viewer-mode #active-slide-container [contenteditable="false"] {
+      pointer-events: none;
+    }
+    body.viewer-mode #active-slide-container button {
+      display: none !important;
+    }
+<!-- ... existing code ... -->
+        <button onclick="openAuthModal()" class="text-[11px] text-gray-300 hover:text-white bg-gray-700 hover:bg-gray-600 px-2 py-0.5 rounded transition shrink-0" title="プロジェクト一覧へ戻る">
+          <i class="fa-solid fa-folder-open"></i> プロジェクト一覧
+        </button>
+        <button onclick="openCollaboratorsModal()" class="viewer-hide text-[11px] text-sky-200 hover:text-white bg-sky-700 hover:bg-sky-600 px-2 py-0.5 rounded transition shrink-0 flex items-center gap-1" title="共有リンクの発行・共同作業人の管理">
+          <i class="fa-solid fa-share-nodes"></i> 共有・メンバー
+          <span id="collab-count-badge" class="bg-sky-950/80 text-sky-200 px-1.5 rounded-full text-[10px]">0</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 下段：スライド追加＆折りたたみフォント選択＆編集ツール -->
+    <div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-gray-700/80">
+      <div class="viewer-hide flex flex-wrap items-center gap-1.5">
+        <span class="text-[11px] text-gray-400 font-medium"><i class="fa-solid fa-plus-circle text-amber-500"></i> 追加:</span>
+<!-- ... existing code ... -->
+    <!-- 左サイドバー：スライド一覧 -->
+    <aside class="w-52 bg-[#202329] border-r border-gray-700 flex flex-col shrink-0">
+      <div class="px-3 py-2 text-[11px] font-bold text-gray-400 border-b border-gray-700/80 flex items-center justify-between">
+        <span>ページ構成</span>
+        <button onclick="resetAllToEmpty()" class="viewer-hide text-[10px] text-gray-500 hover:text-gray-300 underline" title="全ページを初期状態にリセット">初期化</button>
+      </div>
+      <div id="slide-list" class="flex-1 overflow-y-auto p-2.5 space-y-2"></div>
+    </aside>
+
+    <!-- 中央：スライド編集キャンバス（自動スケーリングで全体表示） -->
+    <main id="canvas-area" class="flex-1 bg-[#14161a] overflow-hidden flex items-center justify-center p-4 relative">
+      <div id="scale-wrapper" class="flex items-center justify-center transition-transform duration-150 ease-out origin-center">
+        <div id="active-slide-container"
+          ondragover="handleCanvasDragOver(event)"
+          ondragleave="handleCanvasDragLeave(event)"
+          ondrop="handleCanvasDrop(event)"
+          class="relative flex items-center justify-center rounded-sm"></div>
+      </div>
+    </main>
+
+    <!-- 右サイドバー：登場人物＆色・素材ドラッグ＆ドロップ -->
+    <aside class="viewer-hide w-64 bg-[#202329] border-l border-gray-700 flex flex-col shrink-0">
+<!-- ... existing code ... -->
+  <!-- 共同作業人（共有リンク＆メールアドレス招待）モーダル -->
+  <div id="collaborators-modal" class="no-print fixed inset-0 bg-black/80 backdrop-blur-sm z-[98] hidden flex items-center justify-center p-4">
+    <div class="bg-[#202329] border border-gray-700 rounded-xl shadow-2xl w-full max-w-md p-6 text-gray-100">
+      <div class="flex items-center justify-between border-b border-gray-700 pb-3 mb-4">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-sky-600 flex items-center justify-center text-white">
+            <i class="fa-solid fa-share-nodes text-sm"></i>
+          </div>
+          <div>
+            <h2 class="text-base font-bold text-white">共有リンク・メンバー管理</h2>
+            <p class="text-[11px] text-gray-400">リンクを送るとID・パスワード不要で直接開けます</p>
+          </div>
+        </div>
+        <button onclick="closeCollaboratorsModal()" class="text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700 transition" title="閉じる">
+          <i class="fa-solid fa-xmark text-base"></i>
+        </button>
+      </div>
+
+      <!-- ID・パスワード不要の共有リンク作成エリア -->
+      <div class="bg-[#14161a] border border-sky-700/60 rounded-lg p-3.5 mb-4 space-y-2.5">
+        <div class="text-xs font-bold text-sky-300 flex items-center gap-1.5">
+          <i class="fa-solid fa-link"></i> リンクで直接共有（ID・パスワード不要）
+        </div>
+        <div class="flex flex-col gap-1">
+          <label for="share-base-url-input" class="text-[10px] text-gray-400">公開URL（必要に応じて編集可）</label>
+          <input type="text" id="share-base-url-input" placeholder="https://example.netlify.app/"
+            oninput="refreshShareLinkPreview()"
+            class="w-full bg-[#202329] border border-gray-600 rounded px-2.5 py-1.5 text-[11px] text-gray-200 focus:outline-none focus:border-sky-500">
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" onclick="copyShareLink('editor')"
+            class="bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs py-2 px-3 rounded-lg shadow transition flex items-center justify-center gap-1.5">
+            <i class="fa-solid fa-pen-to-square"></i> 編集可リンクをコピー
+          </button>
+          <button type="button" onclick="copyShareLink('viewer')"
+            class="bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-xs py-2 px-3 rounded-lg shadow transition flex items-center justify-center gap-1.5">
+            <i class="fa-solid fa-eye"></i> 閲覧のみリンクをコピー
+          </button>
+        </div>
+        <div id="share-link-feedback" class="hidden text-[11px] text-emerald-300 bg-emerald-950/60 border border-emerald-700/50 rounded px-2.5 py-1.5 break-all"></div>
+        <p class="text-[10px] text-gray-400 leading-relaxed">
+          ※Netlify Drop や GitHub Pages のURLで開いた状態でコピーすると、相手はログイン画面やID入力なしでそのまま台本を開けます。
+        </p>
+      </div>
+
+      <!-- メールアドレスでメンバー記録 -->
+      <div class="text-[11px] font-bold text-gray-300 mb-2">メールアドレスでメンバーを記録</div>
+      <form onsubmit="addCollaboratorByEmail(event)" class="flex flex-wrap sm:flex-nowrap gap-2 mb-3">
+        <input type="email" id="collab-email-input" required placeholder="example@wasedajg.ed.jp"
+          class="flex-1 bg-[#14161a] border border-gray-600 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500">
+        <select id="collab-role-select"
+          class="bg-[#14161a] border border-gray-600 rounded-lg px-2 py-2 text-xs text-white focus:outline-none focus:border-sky-500 shrink-0">
+          <option value="editor">編集可</option>
+          <option value="viewer">閲覧のみ</option>
+        </select>
+        <button type="submit" class="bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs px-4 py-2 rounded-lg shadow transition shrink-0">
+          追加
+        </button>
+      </form>
+      <div id="collab-error-msg" class="hidden text-xs text-rose-400 bg-rose-950/60 border border-rose-700/60 rounded-lg px-3 py-1.5 mb-3"></div>
+
+      <div class="mb-2 text-[11px] font-bold text-gray-300 flex items-center justify-between">
+        <span>追加済みの共同作業人</span>
+        <span id="collab-modal-count" class="text-sky-400">0人</span>
+      </div>
+      <div id="collaborators-list" class="max-h-40 overflow-y-auto space-y-1.5 bg-[#14161a] border border-gray-700 rounded-lg p-2.5">
+        <!-- JSで描画 -->
+      </div>
+
+      <p class="mt-3 text-[11px] text-gray-400 leading-relaxed">
+        ※追加されたメールアドレスは現在の台本データに保存され、リアルタイム同期で共有されます。
+      </p>
+    </div>
+  </div>
+
+  <!-- 印刷専用エリア -->
+  <div id="print-area" class="hidden"></div>
+<!-- ... existing code ... -->
+    function saveState(skipHistory = false) {
+      if (window.isViewerSession && window.isViewerSession()) {
+        return;
+      }
+      if (!skipHistory) {
+        pushHistorySnapshot();
+      }
+// ... existing code ...
+      renderCharacterList();
+      updateStats();
+      updateCollaboratorBadge();
+      applyViewerModeRestrictions();
+      fitCanvasToViewport();
+    }
+
+    // 閲覧のみモード時に編集入力欄・操作ボタンを安全に無効化する
+    function applyViewerModeRestrictions() {
+      const isViewer = Boolean(window.isViewerSession && window.isViewerSession());
+      document.body.classList.toggle('viewer-mode', isViewer);
+
+      const titleInput = document.getElementById('project-title-input');
+      if (titleInput) {
+        titleInput.readOnly = isViewer;
+      }
+
+      const slideContainer = document.getElementById('active-slide-container');
+      if (slideContainer) {
+        slideContainer.querySelectorAll('[contenteditable]').forEach(el => {
+          el.setAttribute('contenteditable', isViewer ? 'false' : 'true');
+        });
+        slideContainer.querySelectorAll('input, textarea').forEach(el => {
+          el.readOnly = isViewer;
+        });
+      }
+    }
+
+    // ==========================================
+    // 共同作業人（共有リンク＆メールアドレス追加・削除）
+    // ==========================================
+    function normalizeCollaborator(entry) {
+      if (typeof entry === 'string') {
+        return { email: entry, role: 'editor' };
+      }
+      return { email: entry.email || '', role: entry.role === 'viewer' ? 'viewer' : 'editor' };
+    }
+
+    function updateCollaboratorBadge() {
+      const list = Array.isArray(appState.collaborators) ? appState.collaborators : [];
+      const badge = document.getElementById('collab-count-badge');
+      const modalCount = document.getElementById('collab-modal-count');
+      if (badge) badge.textContent = list.length;
+      if (modalCount) modalCount.textContent = `${list.length}人`;
+    }
+
+    function getDefaultShareBaseUrl() {
+      if (location.protocol === 'http:' || location.protocol === 'https:') {
+        return `${location.origin}${location.pathname}`;
+      }
+      return '';
+    }
+
+    function refreshShareLinkPreview() {
+      const feedback = document.getElementById('share-link-feedback');
+      if (feedback) feedback.classList.add('hidden');
+    }
+
+    // iFrame制限に強い execCommand('copy') 方式のクリップボードコピー
+    function copyTextToClipboard(text) {
+      const temp = document.createElement('textarea');
+      temp.value = text;
+      temp.setAttribute('readonly', '');
+      temp.style.position = 'fixed';
+      temp.style.left = '-9999px';
+      document.body.appendChild(temp);
+      temp.select();
+      let copied = false;
+      try {
+        copied = document.execCommand('copy');
+      } catch (e) {
+        copied = false;
+      }
+      document.body.removeChild(temp);
+      return copied;
+    }
+
+    async function copyShareLink(role) {
+      const feedback = document.getElementById('share-link-feedback');
+      const baseInput = document.getElementById('share-base-url-input');
+      const rawBase = (baseInput?.value || '').trim();
+      const baseUrl = rawBase || getDefaultShareBaseUrl();
+
+      if (!baseUrl) {
+        if (feedback) {
+          feedback.textContent = '上の「公開URL」欄にWebサイトのURL（例: https://〇〇.netlify.app/）を入力してからコピーしてください。';
+          feedback.className = 'text-[11px] text-amber-300 bg-amber-950/60 border border-amber-700/50 rounded px-2.5 py-1.5 break-all';
+          feedback.classList.remove('hidden');
+        }
+        return;
+      }
+
+      let roomId = window.getCurrentRoomId ? window.getCurrentRoomId() : null;
+      if (!roomId && window.ensureShareRoomReady) {
+        roomId = await window.ensureShareRoomReady();
+      }
+      if (!roomId) {
+        if (feedback) {
+          feedback.textContent = '共有IDの取得に失敗しました。一度プロジェクトを作成または開いてからお試しください。';
+          feedback.className = 'text-[11px] text-rose-300 bg-rose-950/60 border border-rose-700/50 rounded px-2.5 py-1.5 break-all';
+          feedback.classList.remove('hidden');
+        }
+        return;
+      }
+
+      const separator = baseUrl.includes('?') ? '&' : '?';
+      const targetRole = role === 'viewer' ? 'viewer' : 'editor';
+      const shareUrl = `${baseUrl}${separator}room=${encodeURIComponent(roomId)}&role=${targetRole}`;
+      const ok = copyTextToClipboard(shareUrl);
+      const roleLabel = targetRole === 'viewer' ? '閲覧のみ' : '編集可';
+
+      if (feedback) {
+        feedback.textContent = ok
+          ? `「${roleLabel}」の共有リンクをコピーしました（ID・パスワード不要）：${shareUrl}`
+          : `自動コピーできませんでした。下のリンクを手動でコピーしてください：${shareUrl}`;
+        feedback.className = ok
+          ? 'text-[11px] text-emerald-300 bg-emerald-950/60 border border-emerald-700/50 rounded px-2.5 py-1.5 break-all'
+          : 'text-[11px] text-amber-300 bg-amber-950/60 border border-amber-700/50 rounded px-2.5 py-1.5 break-all';
+        feedback.classList.remove('hidden');
+      }
+    }
+
+    function openCollaboratorsModal() {
+      const modal = document.getElementById('collaborators-modal');
+      const errBox = document.getElementById('collab-error-msg');
+      const baseInput = document.getElementById('share-base-url-input');
+      const feedback = document.getElementById('share-link-feedback');
+      if (errBox) errBox.classList.add('hidden');
+      if (feedback) feedback.classList.add('hidden');
+      if (baseInput && !baseInput.value) {
+        baseInput.value = getDefaultShareBaseUrl();
+      }
+      if (modal) modal.classList.remove('hidden');
+      renderCollaboratorsList();
+    }
+// ... existing code ...
+    function removeCollaboratorByEmail(email) {
+      if (!Array.isArray(appState.collaborators)) return;
+      appState.collaborators = appState.collaborators
+        .map(normalizeCollaborator)
+        .filter(m => m.email !== email);
+      saveState();
+      renderCollaboratorsList();
+    }
+
+    function renderSlideList() {
+// ... existing code ...
+            <div class="flex items-center gap-1.5">
+              <span class="text-[11px] font-mono font-bold ${isActive ? 'text-amber-400' : 'text-gray-500'}">${index + 1}</span>
+              ${badgeHtml}
+            </div>
+            <div class="viewer-hide flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition">
+              <button onclick="moveSlide('${slide.id}', -1, event)" class="p-1 text-gray-400 hover:text-white rounded hover:bg-gray-700" title="上へ">
+                <i class="fa-solid fa-chevron-up text-[9px]"></i>
+              </button>
+              <button onclick="moveSlide('${slide.id}', 1, event)" class="p-1 text-gray-400 hover:text-white rounded hover:bg-gray-700" title="下へ">
+                <i class="fa-solid fa-chevron-down text-[9px]"></i>
+              </button>
+              <button onclick="deleteSlide('${slide.id}', event)" class="p-1 text-gray-400 hover:text-rose-400 rounded hover:bg-gray-700" title="削除">
+                <i class="fa-solid fa-trash text-[9px]"></i>
+              </button>
+            </div>
+          </div>
+<!-- ... existing code ... -->
+    function renderContextToolbar() {
+      const toolbar = document.getElementById('context-toolbar');
+      const slide = getActiveSlide();
+      if (!slide) {
+        toolbar.innerHTML = '';
+        return;
+      }
+
+      const isViewer = Boolean(window.isViewerSession && window.isViewerSession());
+      if (isViewer) {
+        if (slide.type === 'content') {
+          const isVertical = appState.contentViewMode === 'vertical';
+          toolbar.innerHTML = `
+            <div class="flex items-center gap-0.5 bg-[#181a1f] p-0.5 rounded border border-gray-700 mr-1">
+              <button onclick="toggleContentViewMode('vertical')" class="text-[11px] px-2 py-1 rounded font-bold transition ${isVertical ? 'bg-amber-600 text-white' : 'text-gray-400 hover:text-white'}">
+                <i class="fa-solid fa-align-right mr-1"></i>縦書き台本
+              </button>
+              <button onclick="toggleContentViewMode('edit')" class="text-[11px] px-2 py-1 rounded font-bold transition ${!isVertical ? 'bg-sky-600 text-white' : 'text-gray-400 hover:text-white'}">
+                <i class="fa-solid fa-list-ul mr-1"></i>行一覧
+              </button>
+            </div>
+          `;
+        } else {
+          toolbar.innerHTML = '';
+        }
+        return;
+      }
+
+      if (slide.type === 'cover') {
+<!-- ... existing code ... -->
+    const SESSION_KEY = 'daihon_maker_session_v1';
+    const PROJECTS_INDEX_KEY = 'daihon_maker_projects_v1';
+
+    let currentSession = null;
+
+    window.isViewerSession = function () {
+      return Boolean(currentSession && currentSession.role === 'viewer');
+    };
+
+    window.getCurrentRoomId = function () {
+      return currentRoomId;
+    };
+
+    window.applyViewerModeUI = function (isViewer) {
+      document.body.classList.toggle('viewer-mode', Boolean(isViewer));
+      const readonlyBadge = document.getElementById('readonly-badge');
+      if (readonlyBadge) {
+        readonlyBadge.classList.toggle('hidden', !isViewer);
+      }
+      if (typeof renderAll === 'function') {
+        renderAll();
+      }
+    };
+
+    // ルーム未接続のままリンク共有を押した場合に自動でルームIDを割り当てて同期する
+    window.ensureShareRoomReady = async function () {
+      if (currentRoomId) return currentRoomId;
+      const roomId = 'proj_' + Date.now();
+      const now = new Date();
+      const updatedAtText = `${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      const list = loadSavedProjects().filter(p => p.roomId !== roomId);
+      list.unshift({ roomId, title: appState.projectTitle || '無題の台本', updatedAtText });
+      saveProjectsIndex(list);
+      await connectToRoom(roomId, true);
+      return currentRoomId;
+    };
+<!-- ... existing code ... -->
+      try {
+        currentSession = { displayName, role };
+        // タブを離れても再ログイン不要になるよう sessionStorage に保持
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify(currentSession));
+
+        window.applyViewerModeUI(role === 'viewer');
+
+        document.getElementById('auth-modal').classList.add('hidden');
+        document.getElementById('project-dashboard-modal').classList.remove('hidden');
+        renderProjectList();
+      } catch (err) {
+<!-- ... existing code ... -->
+    window.logoutAccount = function () {
+      sessionStorage.removeItem(SESSION_KEY);
+      currentSession = null;
+      window.applyViewerModeUI(false);
+      document.getElementById('project-dashboard-modal').classList.add('hidden');
+      document.getElementById('auth-modal').classList.remove('hidden');
+    };
+<!-- ... existing code ... -->
+    async function connectToRoom(roomId, isNew, options = {}) {
+      if (!currentSession) {
+        document.getElementById('project-dashboard-modal').classList.add('hidden');
+        document.getElementById('auth-modal').classList.remove('hidden');
+        return;
+      }
+
+      const displayName = currentSession.displayName;
+      const isViewer = currentSession.role === 'viewer';
+      const fromShareLink = Boolean(options.fromShareLink);
+
+      try {
+        if (fromShareLink) {
+          const status = document.getElementById('save-status');
+          if (status) {
+            status.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> 共有台本を読み込み中...`;
+          }
+        }
+
+        if (!db || !currentUser) {
+          await initCloudSync();
+        }
+        if (db && currentUser) {
+          const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'script_rooms', roomId);
+          const snap = await getDoc(roomRef);
+
+          if (!isNew && snap.exists()) {
+            const data = snap.data();
+            if (data.stateJson) {
+              isApplyingRemoteUpdate = true;
+              appState = JSON.parse(data.stateJson);
+              activeSlideId = appState.slides[0]?.id || null;
+              renderAll();
+              isApplyingRemoteUpdate = false;
+            }
+          } else if (!isViewer) {
+            await setDoc(roomRef, {
+              stateJson: JSON.stringify(appState),
+              updatedBy: displayName,
+              updatedByUid: currentUser.uid,
+              updatedAt: Date.now()
+            }, { merge: true });
+          } else if (fromShareLink && !snap.exists()) {
+            const status = document.getElementById('save-status');
+            if (status) {
+              status.innerHTML = `<i class="fa-solid fa-triangle-exclamation"></i> 共有データが見つかりません`;
+            }
+          }
+
+          currentRoomId = roomId;
+          if (unsubscribeRoom) unsubscribeRoom();
+
+          unsubscribeRoom = onSnapshot(roomRef, (docSnap) => {
+            if (!docSnap.exists()) return;
+            const remote = docSnap.data();
+            if (currentUser && remote.updatedByUid === currentUser.uid) return;
+            if (!remote.stateJson) return;
+
+            isApplyingRemoteUpdate = true;
+            try {
+              const parsed = JSON.parse(remote.stateJson);
+              if (parsed && Array.isArray(parsed.slides)) {
+                appState = parsed;
+                if (!appState.slides.some(s => s.id === activeSlideId)) {
+                  activeSlideId = appState.slides[0]?.id || null;
+                }
+                renderAll();
+                const status = document.getElementById('save-status');
+                if (status) {
+                  status.innerHTML = `<i class="fa-solid fa-sync"></i> ${escapeHtml(remote.updatedBy || '他メンバー')}が更新`;
+                }
+              }
+            } finally {
+              isApplyingRemoteUpdate = false;
+            }
+          }, (err) => {
+            console.error('リアルタイム同期エラー:', err);
+          });
+        } else {
+          currentRoomId = roomId;
+        }
+
+        // saveState をフックしてクラウドと一覧インデックスへ自動同期
+        if (!window._originalSaveState) {
+          window._originalSaveState = window.saveState;
+          window.saveState = function (skipHistory = false) {
+            if (window.isViewerSession && window.isViewerSession()) return;
+            window._originalSaveState(skipHistory);
+            if (currentRoomId) {
+              const now = new Date();
+              const updatedAtText = `${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+              const list = loadSavedProjects();
+              const existing = list.find(p => p.roomId === currentRoomId);
+              if (existing) {
+                existing.title = appState.projectTitle || '無題の台本';
+                existing.updatedAtText = updatedAtText;
+                saveProjectsIndex(list);
+              }
+            }
+            if (isApplyingRemoteUpdate || window.isViewerSession() || !currentRoomId || !db || !currentUser) return;
+            clearTimeout(syncTimeout);
+            syncTimeout = setTimeout(async () => {
+              try {
+                const ref = doc(db, 'artifacts', appId, 'public', 'data', 'script_rooms', currentRoomId);
+                await setDoc(ref, {
+                  stateJson: JSON.stringify(appState),
+                  updatedBy: currentSession?.displayName || 'ゲスト',
+                  updatedByUid: currentUser.uid,
+                  updatedAt: Date.now()
+                }, { merge: true });
+              } catch (e) {
+                console.error('同期保存エラー:', e);
+              }
+            }, 400);
+          };
+        }
+
+        document.getElementById('auth-modal').classList.add('hidden');
+        document.getElementById('project-dashboard-modal').classList.add('hidden');
+        document.getElementById('collab-badge').classList.remove('hidden');
+        const roleLabel = isViewer ? '閲覧のみ' : '編集可';
+        document.getElementById('collab-room-label').textContent = `ID: ${roomId}（${displayName} / ${roleLabel}）`;
+        window.applyViewerModeUI(isViewer);
+
+        if (fromShareLink && snapExistsMessageNeeded(isViewer)) {
+          const status = document.getElementById('save-status');
+          if (status) {
+            status.innerHTML = `<i class="fa-solid fa-eye"></i> 閲覧モードで表示中`;
+          }
+        }
+      } catch (err) {
+        console.error('プロジェクト接続エラー:', err);
+      }
+    }
+
+    function snapExistsMessageNeeded(isViewer) {
+      return isViewer;
+    }
+
+    // URLに共有パラメータ（?room=...）があればログイン画面・ID入力をスキップして直接開く
+    try {
+      const urlParams = new URLSearchParams(window.location.search);
+      const sharedRoomRaw = urlParams.get('room');
+      const sharedRoleParam = urlParams.get('role');
+      const savedSessionRaw = sessionStorage.getItem(SESSION_KEY);
+      const savedSession = savedSessionRaw ? JSON.parse(savedSessionRaw) : null;
+
+      if (sharedRoomRaw) {
+        const cleanRoomId = sharedRoomRaw.replace(/[^a-zA-Z0-9_-]/g, '_');
+        const role = sharedRoleParam === 'viewer' ? 'viewer' : 'editor';
+        currentSession = {
+          displayName: savedSession?.displayName || 'ゲスト',
+          role,
+          isSharedLink: true
+        };
+        document.getElementById('auth-modal').classList.add('hidden');
+        document.getElementById('project-dashboard-modal').classList.add('hidden');
+        window.applyViewerModeUI(role === 'viewer');
+        connectToRoom(cleanRoomId, false, { fromShareLink: true });
+      } else if (savedSession) {
+        currentSession = savedSession;
+        document.getElementById('auth-modal').classList.add('hidden');
+        document.getElementById('project-dashboard-modal').classList.remove('hidden');
+        window.applyViewerModeUI(savedSession.role === 'viewer');
+        renderProjectList();
+      }
+    } catch (e) {
+      console.error('セッション復元エラー:', e);
+    }
+  </script>
+<!-- ... existing code ... -->
