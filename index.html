@@ -1,4 +1,117 @@
-<!-- ... existing code ... -->
+<!DOCTYPE html>
+<html lang="ja" style="--script-scale: 1;"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>スライド式縦書き台本メーカー</title>
+  <meta name="theme-color" content="#0f172a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="台本メーカー">
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Font Awesome CDN -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+  <!-- Google Fonts (明朝体・ゴシック体) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&amp;family=Noto+Serif+JP:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+
+  <!-- 印刷時の用紙サイズを動的に反映するスタイルタグ -->
+  <style id="dynamicPageStyle">@page { size: A4 landscape; margin: 0; }</style>
+
+  <style>
+    /* ===========================
+       基本変数・テーマトークン
+       =========================== */
+    :root {
+      --font-sans: 'Noto Sans JP', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-serif: 'Noto Serif JP', 'Yu Mincho', 'Hiragino Mincho ProN', 'MS PMincho', serif;
+      --script-scale: 1;
+      --paper-bg: #ffffff;
+      --paper-fg: #111827;
+      --paper-muted: #64748b;
+      --paper-border: #1e293b;
+      --paper-soft-border: #cbd5e1;
+      --paper-placeholder: #94a3b8;
+      --paper-accent: #b45309;
+      --sb-head-h: 40px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      font-family: var(--font-sans);
+      background: #0b1120;
+      color: #f1f5f9;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* スクロールバー調整 */
+    ::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.45);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.45);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(148, 163, 184, 0.7);
+    }
+
+    /* 閲覧のみモード時に編集UIを非表示 */
+    body.is-viewer .viewer-hide {
+      display: none !important;
+    }
+
+    /* ===========================
+       用紙テーマ・サイズ
+       =========================== */
+    .theme-light {
+      --paper-bg: #ffffff;
+      --paper-fg: #111827;
+      --paper-muted: #64748b;
+      --paper-border: #1e293b;
+      --paper-soft-border: #cbd5e1;
+      --paper-placeholder: #94a3b8;
+      --paper-accent: #b45309;
+    }
+
+    .theme-cream {
+      --paper-bg: #f6eedc;
+      --paper-fg: #1f1a14;
+      --paper-muted: #6b5d4d;
+      --paper-border: #3a3026;
+      --paper-soft-border: #cfc2ac;
+      --paper-placeholder: #9c8c78;
+      --paper-accent: #9a3412;
+    }
+
+    .theme-dark {
+      --paper-bg: #161b26;
+      --paper-fg: #e5e7eb;
+      --paper-muted: #94a3b8;
+      --paper-border: #64748b;
+      --paper-soft-border: #334155;
+      --paper-placeholder: #475569;
+      --paper-accent: #f59e0b;
+    }
+
+    .size-a4-landscape { width: 1052px; height: 744px; }
+    .size-a4-portrait  { width: 744px;  height: 1052px; }
+    .size-b5-landscape { width: 971px;  height: 687px; }
+    .size-b5-portrait  { width: 687px;  height: 971px; }
+    .size-16-9         { width: 1024px; height: 576px; }
+
     /* ===========================
        スライド用紙コンテナ（自動フィット対応）
        =========================== */
@@ -38,24 +151,809 @@
     .slide-fit-wrapper > .slide-paper {
       transform-origin: top left;
     }
-    /* ... existing code ... -->
+
+    /* 空の contenteditable 用プレースホルダー */
+    [contenteditable="true"]:empty::before,
+    [contenteditable="false"]:empty::before {
+      content: attr(data-placeholder);
+      color: var(--paper-placeholder);
+      pointer-events: none;
+    }
+
+    [contenteditable="true"]:focus {
+      outline: none;
+      background: rgba(245, 158, 11, 0.07);
+      border-radius: 2px;
+    }
+
+    .slide-paper-inner {
+      width: 100%;
+      height: 100%;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* ===========================
+       映像台本（storyboard・シーン番号枠が切れない構造）
+       =========================== */
+    .v-sb-outer {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      padding: 14px 26px 12px 18px;
+      background: var(--paper-bg);
+      color: var(--paper-fg);
+      font-family: var(--font-serif);
+      line-height: 1.25;
+      overflow: hidden;
+    }
+
+    /* シーン群を右→左に並べるスクロール行。
+       シーン番号ボックス（高さ40px）を内側の先頭に置くことで
+       横スクロール時も overflow に切られず必ず表示・連動する */
+    .v-sb-scenes-row {
+      flex: 1 1 0;
+      min-height: 0;
+      width: 100%;
+      display: flex;
+      flex-direction: row-reverse;
+      align-items: stretch;
+      overflow-x: auto;
+      overflow-y: hidden;
+    }
+
+    /* 1つのシーン塊（右：番号＋柱／左：セリフ領域） */
+    .v-sb-scene-group {
+      display: flex;
+      flex-direction: row-reverse;
+      align-items: stretch;
+      flex: 0 0 auto;
+      height: 100%;
+      min-height: 0;
+    }
+
+    /* 柱列（上段：シーン番号枠 ／ 下段：縦枠付きの場面名・場所） */
+    .v-sb-pillar-col {
+      position: relative;
+      flex: 0 0 auto;
+      min-width: 34px;
+      height: 100%;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      background: var(--paper-bg);
+    }
+
+    /* シーン番号枠（上の横線の上に立つ長方形・必ず表示される実体要素） */
+    .v-sb-scene-num {
+      flex: 0 0 var(--sb-head-h);
+      width: 100%;
+      border: 1px solid var(--paper-border);
+      background: var(--paper-bg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 3px;
+      font-family: var(--font-sans);
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1;
+      white-space: nowrap;
+      color: var(--paper-fg);
+      user-select: none;
+    }
+
+    /* 柱の本体枠（セリフ欄の下端＝撮影方法の上線まで縦線が真っ直ぐ伸びる） */
+    .v-sb-pillar-body {
+      position: relative;
+      flex: 1 1 0;
+      min-height: 0;
+      width: 100%;
+      border-left: 1px solid var(--paper-border);
+      border-right: 1px solid var(--paper-border);
+      display: flex;
+      justify-content: center;
+      background: var(--paper-bg);
+    }
+
+    /* 場面名・場所（柱テキスト・縦書き） */
+    .v-sb-pillar-text {
+      writing-mode: vertical-rl;
+      -webkit-writing-mode: vertical-rl;
+      text-orientation: mixed;
+      font-size: calc(14.5px * var(--script-scale, 1));
+      line-height: 1.25;
+      letter-spacing: 0.04em;
+      padding: 8px 5px;
+      height: 100%;
+      min-width: 30px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      text-align: start;
+      cursor: text;
+    }
+    /* 柱のホバー操作ボタン（下端中央に固定） */
+    .v-sb-pillar-body .block-actions {
+      position: absolute;
+      top: auto;
+      bottom: 4px;
+      left: 50%;
+      right: auto;
+      transform: translateX(-50%);
+      writing-mode: horizontal-tb;
+    }
+
+    /* セリフ列コンテナ（上段：横線延長 ／ 下段：縦書きセリフ領域） */
     .v-sb-script-col {
       display: flex;
       flex-direction: column;
       flex: 0 0 auto;
       height: 100%;
       min-width: 88px;
+      min-height: 0;
     }
-    /* ... existing code ... */
+
+    /* 横一直線のラインを各シーンのセリフ欄上へ真っ直ぐつなぐヘッダー */
+    .v-sb-script-head {
+      flex: 0 0 var(--sb-head-h);
+      width: 100%;
+      border-bottom: 1px solid var(--paper-border);
+      background: var(--paper-bg);
+    }
+
+    /* セリフ・ト書き・メモを右→左に流す縦書き領域（行間1/4行分） */
+    .v-sb-script-area {
+      flex: 1 1 0;
+      min-height: 0;
+      writing-mode: vertical-rl;
+      -webkit-writing-mode: vertical-rl;
+      text-orientation: mixed;
+      padding: 8px 8px 10px 8px;
+      font-size: calc(14.5px * var(--script-scale, 1));
+      line-height: 1.25;
+      white-space: normal;
+      overflow: visible;
+    }
+
+    /* 縦書きブロック：外側の余白・pre-wrap は完全ゼロ */
+    .v-sb-block {
+      position: relative;
+      display: block;
+      margin: 0;
+      padding: 0;
+      white-space: normal;
+      line-height: 1.25;
+    }
+
+    .v-sb-block:hover {
+      background: rgba(245, 158, 11, 0.04);
+    }
+
+    .v-sb-serif {
+      margin: 0;
+      padding: 0;
+      white-space: normal;
+      line-height: 1.25;
+    }
+
+    .v-sb-role-wrap {
+      white-space: normal;
+    }
+
+    .v-sb-role {
+      font-weight: 600;
+      cursor: text;
+      display: inline;
+    }
+
+    .v-sb-colon {
+      display: inline;
+      font-weight: 500;
+      user-select: none;
+    }
+
+    /* 手動改行は本文テキスト要素でのみ有効にする */
+    .v-sb-serif-text,
+    .v-sb-togaki-text,
+    .v-sb-memo-text {
+      white-space: pre-wrap;
+      word-break: break-word;
+      display: inline;
+      cursor: text;
+      line-height: 1.25;
+    }
+
+    .v-sb-togaki-text {
+      display: inline-block;
+      padding-top: 2em;
+      color: var(--paper-fg);
+    }
+
+    .v-sb-memo-text {
+      display: inline-block;
+      padding-top: 1em;
+      font-size: calc(12.5px * var(--script-scale, 1));
+      color: var(--paper-muted);
+    }
+
+    /* 左側の余白埋め（横線を左端まで真っ直ぐ伸ばす／D&D対象） */
+    .v-sb-filler-col {
+      flex: 1 1 0;
+      min-width: 12px;
+      height: 100%;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .v-sb-filler-head {
+      flex: 0 0 var(--sb-head-h);
+      width: 100%;
+      border-bottom: 1px solid var(--paper-border);
+      background: var(--paper-bg);
+    }
+
+    .v-sb-filler-body {
+      flex: 1 1 0;
+      min-height: 0;
+      width: 100%;
+    }
+
+    /* ホバー時の小さな操作バー（役名に重ならないよう下端に表示し、フォーカス中は出さない） */
+    .block-actions {
+      position: absolute;
+      top: auto;
+      bottom: 2px;
+      right: 0;
+      left: auto;
+      transform: none;
+      display: none;
+      align-items: center;
+      gap: 2px;
+      padding: 2px 4px;
+      border-radius: 9999px;
+      background: rgba(15, 23, 42, 0.92);
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+      writing-mode: horizontal-tb;
+      z-index: 30;
+      white-space: nowrap;
+    }
+
+    .v-sb-block:hover > .block-actions,
+    .v-sb-pillar-body:hover > .block-actions,
+    .v-block:hover > .block-actions {
+      display: flex;
+    }
+
+    .block-actions button {
+      width: 18px;
+      height: 18px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 9px;
+      color: #e2e8f0;
+      border-radius: 9999px;
+      border: none;
+      background: transparent;
+      cursor: pointer;
+      padding: 0;
+    }
+
+    .block-actions button:hover {
+      background: rgba(245, 158, 11, 0.28);
+      color: #fbbf24;
+    }
+
+    .block-actions button.btn-del:hover {
+      background: rgba(239, 68, 68, 0.3);
+      color: #fca5a5;
+    }
+
+    /* 撮影方法欄：横線一本のみ（下辺・左右枠・ラベル区切り線すべてなし） */
+    .v-sb-camera-row {
+      position: relative;
+      flex: 0 0 112px;
+      width: 100%;
+      border-top: 1px solid var(--paper-border);
+      overflow: hidden;
+    }
+
+    .v-sb-outer.cam-horizontal .v-sb-camera-row {
+      flex: 0 0 80px;
+    }
+
+    .v-sb-outer.cam-none .v-sb-camera-row {
+      display: none;
+    }
+
+    .v-sb-camera-label {
+      position: absolute;
+      font-family: var(--font-sans);
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--paper-muted);
+      pointer-events: none;
+      user-select: none;
+      line-height: 1.1;
+    }
+
+    .v-sb-outer.cam-vertical .v-sb-camera-label {
+      top: 8px;
+      right: 4px;
+      writing-mode: vertical-rl;
+      -webkit-writing-mode: vertical-rl;
+      letter-spacing: 0.16em;
+    }
+
+    .v-sb-outer.cam-horizontal .v-sb-camera-label {
+      top: 6px;
+      left: 6px;
+      writing-mode: horizontal-tb;
+      letter-spacing: 0.1em;
+    }
+
+    .v-sb-camera-text {
+      width: 100%;
+      height: 100%;
+      font-size: calc(12.5px * var(--script-scale, 1));
+      line-height: 1.25;
+      white-space: pre-wrap;
+      word-break: break-word;
+      overflow: auto;
+      cursor: text;
+    }
+
     .v-sb-outer.cam-vertical .v-sb-camera-text {
       writing-mode: vertical-rl;
       -webkit-writing-mode: vertical-rl;
       text-orientation: mixed;
-      padding-right: 22px;
+      padding: 8px 26px 6px 10px;
     }
-    /* ... existing code ... */
+
+    .v-sb-outer.cam-horizontal .v-sb-camera-text {
+      writing-mode: horizontal-tb;
+      padding: 24px 10px 6px 10px;
+      line-height: 1.4;
+    }
+
+    /* ===========================
+       舞台台本・シナリオ（縦書き連続フロー・行間1/4行分）
+       =========================== */
+    .linear-script-outer {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      padding: 26px 34px 20px 34px;
+      background: var(--paper-bg);
+      color: var(--paper-fg);
+      font-family: var(--font-serif);
+      overflow: hidden;
+    }
+
+    .linear-script-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--paper-soft-border);
+      padding-bottom: 6px;
+      margin-bottom: 12px;
+      font-size: 11px;
+      color: var(--paper-muted);
+      font-family: var(--font-sans);
+      flex-shrink: 0;
+    }
+
+    .script-vertical-flow {
+      flex: 1 1 0;
+      min-height: 0;
+      writing-mode: vertical-rl;
+      -webkit-writing-mode: vertical-rl;
+      text-orientation: mixed;
+      font-size: calc(15px * var(--script-scale, 1));
+      line-height: 1.25;
+      overflow-x: auto;
+      overflow-y: hidden;
+      white-space: normal;
+      padding: 4px;
+    }
+
+    .v-block {
+      position: relative;
+      display: block;
+      margin: 0;
+      padding: 0;
+      white-space: normal;
+      line-height: 1.25;
+    }
+
+    .v-block:hover {
+      background: rgba(245, 158, 11, 0.04);
+    }
+
+    /* 舞台台本・シナリオの柱に付けるシーン番号ボックス */
+    .v-pillar-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      writing-mode: horizontal-tb;
+      min-width: 22px;
+      height: 22px;
+      padding: 0 4px;
+      margin-bottom: 4px;
+      border: 1px solid var(--paper-border);
+      font-family: var(--font-sans);
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1;
+      color: var(--paper-fg);
+      background: var(--paper-bg);
+      user-select: none;
+    }
+
+    .v-pillar-text {
+      display: inline-block;
+      font-weight: 700;
+      font-size: calc(15.5px * var(--script-scale, 1));
+      padding: 0 2px;
+      border-right: 2px solid var(--paper-border);
+      margin-right: 0.25em;
+      padding-right: 0.3em;
+      white-space: pre-wrap;
+      line-height: 1.25;
+    }
+
+    .v-serif {
+      margin: 0;
+      padding: 0;
+      white-space: normal;
+      line-height: 1.25;
+    }
+
+    .v-serif-role {
+      font-weight: 600;
+      display: inline;
+    }
+
+    .v-serif-text,
+    .v-togaki-text,
+    .v-memo-text {
+      white-space: pre-wrap;
+      word-break: break-word;
+      display: inline;
+      line-height: 1.25;
+    }
+
+    .v-togaki-text {
+      display: inline-block;
+      padding-top: 2.2em;
+    }
+
+    .v-memo-text {
+      display: inline-block;
+      padding-top: 1em;
+      font-size: calc(12.5px * var(--script-scale, 1));
+      color: var(--paper-muted);
+    }
+
+    /* ===========================
+       表紙スライド（縦書き／横書き切替）
+       =========================== */
+    .cover-outer {
+      width: 100%;
+      height: 100%;
+      position: relative;
+      padding: 46px 56px;
+      display: flex;
+      background: var(--paper-bg);
+      color: var(--paper-fg);
+      font-family: var(--font-serif);
+    }
+
+    .cover-frame {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border: 1.5px solid var(--paper-border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 40px 48px;
+    }
+
+    .cover-frame::before {
+      content: "";
+      position: absolute;
+      inset: 6px;
+      border: 0.5px solid var(--paper-soft-border);
+      pointer-events: none;
+    }
+
+    .cover-vertical-body {
+      writing-mode: vertical-rl;
+      -webkit-writing-mode: vertical-rl;
+      text-orientation: mixed;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 24px;
+      max-height: 100%;
+      max-width: 100%;
+    }
+
+    .cover-horizontal-body {
+      writing-mode: horizontal-tb;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 20px;
+      width: 100%;
+      max-width: 780px;
+    }
+
+    .cover-title {
+      font-size: calc(44px * var(--script-scale, 1));
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      line-height: 1.35;
+      min-width: 1.5em;
+      min-height: 1.2em;
+    }
+
+    .cover-subtitle {
+      font-size: calc(18px * var(--script-scale, 1));
+      letter-spacing: 0.12em;
+      color: var(--paper-muted);
+      line-height: 1.45;
+    }
+
+    .cover-meta {
+      font-size: calc(15px * var(--script-scale, 1));
+      letter-spacing: 0.08em;
+      color: var(--paper-fg);
+      line-height: 1.6;
+    }
+
+    /* ===========================
+       出演者スライド（細い実線のみ・縦書き／横書き切替）
+       =========================== */
+    .cast-outer {
+      width: 100%;
+      height: 100%;
+      padding: 40px 48px;
+      display: flex;
+      flex-direction: column;
+      background: var(--paper-bg);
+      color: var(--paper-fg);
+      font-family: var(--font-serif);
+      overflow: hidden;
+    }
+
+    .cast-vertical-outer {
+      flex: 1 1 0;
+      min-height: 0;
+      width: 100%;
+      display: flex;
+      flex-direction: row-reverse;
+      align-items: stretch;
+      border: 1px solid var(--paper-border);
+      overflow-x: auto;
+      overflow-y: hidden;
+    }
+
+    .cast-v-heading {
+      flex: 0 0 54px;
+      writing-mode: vertical-rl;
+      -webkit-writing-mode: vertical-rl;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: calc(20px * var(--script-scale, 1));
+      font-weight: 600;
+      letter-spacing: 0.35em;
+      border-left: 1px solid var(--paper-border);
+      user-select: none;
+    }
+
+    .cast-v-col {
+      position: relative;
+      flex: 0 0 auto;
+      min-width: 78px;
+      max-width: 160px;
+      display: flex;
+      flex-direction: column;
+      border-left: 1px solid var(--paper-border);
+    }
+
+    .cast-v-cell {
+      writing-mode: vertical-rl;
+      -webkit-writing-mode: vertical-rl;
+      text-orientation: mixed;
+      padding: 12px 10px;
+      display: flex;
+      align-items: center;
+      font-size: calc(14px * var(--script-scale, 1));
+      line-height: 1.35;
+      white-space: pre-wrap;
+      word-break: break-word;
+      overflow: auto;
+    }
+
+    .cast-v-cell.cell-role {
+      flex: 0 0 34%;
+      font-weight: 600;
+      font-size: calc(15px * var(--script-scale, 1));
+      border-bottom: 1px solid var(--paper-border);
+    }
+
+    .cast-v-cell.cell-actor {
+      flex: 0 0 30%;
+      border-bottom: 1px solid var(--paper-border);
+    }
+
+    .cast-v-cell.cell-note {
+      flex: 1 1 0;
+      font-size: calc(12.5px * var(--script-scale, 1));
+      color: var(--paper-muted);
+    }
+
+    .cast-v-del-btn {
+      position: absolute;
+      top: 4px;
+      left: 4px;
+      width: 18px;
+      height: 18px;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      border-radius: 9999px;
+      background: rgba(239, 68, 68, 0.88);
+      color: #fff;
+      border: none;
+      font-size: 10px;
+      cursor: pointer;
+      z-index: 10;
+    }
+
+    .cast-v-col:hover .cast-v-del-btn {
+      display: inline-flex;
+    }
+
+    .cast-v-add-col {
+      flex: 0 0 42px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: none;
+      background: transparent;
+      color: var(--paper-muted);
+      cursor: pointer;
+      font-size: 18px;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .cast-v-add-col:hover {
+      background: rgba(245, 158, 11, 0.12);
+      color: var(--paper-accent);
+    }
+
+    /* 横書き出演者表 */
+    .cast-h-table {
+      width: 100%;
+      border-collapse: collapse;
+      border: 1px solid var(--paper-border);
+      font-size: calc(14.5px * var(--script-scale, 1));
+    }
+
+    .cast-h-table th,
+    .cast-h-table td {
+      border: 1px solid var(--paper-border);
+      padding: 10px 12px;
+      text-align: left;
+      vertical-align: top;
+    }
+
+    .cast-h-table th {
+      font-weight: 600;
+      font-size: calc(13px * var(--script-scale, 1));
+      letter-spacing: 0.08em;
+      color: var(--paper-muted);
+    }
+
+    /* ===========================
+       目次・メモスライド
+       =========================== */
+    .toc-outer,
+    .memo-outer {
+      width: 100%;
+      height: 100%;
+      padding: 40px 50px;
+      display: flex;
+      flex-direction: column;
+      background: var(--paper-bg);
+      color: var(--paper-fg);
+      font-family: var(--font-serif);
+      overflow: hidden;
+    }
+
+    .toc-vertical-wrap,
+    .memo-vertical-wrap {
+      writing-mode: vertical-rl;
+      -webkit-writing-mode: vertical-rl;
+      text-orientation: mixed;
+      width: 100%;
+      height: 100%;
+      overflow-x: auto;
+      overflow-y: hidden;
+    }
+
+    /* ===========================
+       印刷用スタイル
+       =========================== */
+    #printContainer {
+      display: none;
+    }
+
+    @media print {
+      html, body {
+        background: #ffffff !important;
+        height: auto !important;
+        overflow: visible !important;
+      }
+
+      #appRoot,
+      #projectsModal,
+      #shareModal,
+      #shortcutsModal,
+      #confirmModal,
+      #toastContainer {
+        display: none !important;
+      }
+
+      #printContainer {
+        display: block !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+
+      .print-page {
+        page-break-after: always;
+        break-after: page;
+        overflow: hidden;
+        box-shadow: none !important;
+        border-radius: 0 !important;
+        margin: 0 !important;
+        transform: none !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+
+      .print-page:last-child {
+        page-break-after: auto;
+        break-after: auto;
+      }
+
+      .viewer-hide,
+      .block-actions,
+      .cast-v-del-btn,
+      .cast-h-add-row,
+      .cast-v-add-col {
+        display: none !important;
+      }
+
+      [contenteditable="true"]:empty::before,
+      [contenteditable="false"]:empty::before {
+        content: none !important;
+      }
+    }
   </style>
-</head>
+<style>*, ::before, ::after{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }::backdrop{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }/* ! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com */*,::after,::before{box-sizing:border-box;border-width:0;border-style:solid;border-color:#e5e7eb}::after,::before{--tw-content:''}:host,html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;tab-size:4;font-family:ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";font-feature-settings:normal;font-variation-settings:normal;-webkit-tap-highlight-color:transparent}body{margin:0;line-height:inherit}hr{height:0;color:inherit;border-top-width:1px}abbr:where([title]){-webkit-text-decoration:underline dotted;text-decoration:underline dotted}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}a{color:inherit;text-decoration:inherit}b,strong{font-weight:bolder}code,kbd,pre,samp{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;font-feature-settings:normal;font-variation-settings:normal;font-size:1em}small{font-size:80%}sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input,optgroup,select,textarea{font-family:inherit;font-feature-settings:inherit;font-variation-settings:inherit;font-size:100%;font-weight:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;margin:0;padding:0}button,select{text-transform:none}button,input:where([type=button]),input:where([type=reset]),input:where([type=submit]){-webkit-appearance:button;background-color:transparent;background-image:none}:-moz-focusring{outline:auto}:-moz-ui-invalid{box-shadow:none}progress{vertical-align:baseline}::-webkit-inner-spin-button,::-webkit-outer-spin-button{height:auto}[type=search]{-webkit-appearance:textfield;outline-offset:-2px}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-file-upload-button{-webkit-appearance:button;font:inherit}summary{display:list-item}blockquote,dd,dl,figure,h1,h2,h3,h4,h5,h6,hr,p,pre{margin:0}fieldset{margin:0;padding:0}legend{padding:0}menu,ol,ul{list-style:none;margin:0;padding:0}dialog{padding:0}textarea{resize:vertical}input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}[role=button],button{cursor:pointer}:disabled{cursor:default}audio,canvas,embed,iframe,img,object,svg,video{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}[hidden]:where(:not([hidden=until-found])){display:none}.pointer-events-none{pointer-events:none}.fixed{position:fixed}.inset-0{inset:0px}.bottom-12{bottom:3rem}.right-4{right:1rem}.z-50{z-index:50}.z-\[60\]{z-index:60}.z-\[70\]{z-index:70}.mx-auto{margin-left:auto;margin-right:auto}.ml-1{margin-left:0.25rem}.mt-1{margin-top:0.25rem}.mb-0\.5{margin-bottom:0.125rem}.mb-1{margin-bottom:0.25rem}.mr-1\.5{margin-right:0.375rem}.flex{display:flex}.grid{display:grid}.hidden{display:none}.h-1\.5{height:0.375rem}.h-10{height:2.5rem}.h-12{height:3rem}.h-6{height:1.5rem}.h-7{height:1.75rem}.h-full{height:100%}.h-screen{height:100vh}.max-h-\[85vh\]{max-height:85vh}.max-h-\[90vh\]{max-height:90vh}.min-h-0{min-height:0px}.w-1\.5{width:0.375rem}.w-14{width:3.5rem}.w-16{width:4rem}.w-28{width:7rem}.w-40{width:10rem}.w-52{width:13rem}.w-7{width:1.75rem}.w-8{width:2rem}.w-full{width:100%}.min-w-0{min-width:0px}.min-w-\[4px\]{min-width:4px}.max-w-3xl{max-width:48rem}.max-w-lg{max-width:32rem}.max-w-md{max-width:28rem}.max-w-sm{max-width:24rem}.flex-1{flex:1 1 0%}.shrink-0{flex-shrink:0}.cursor-pointer{cursor:pointer}.resize-y{resize:vertical}.grid-cols-1{grid-template-columns:repeat(1, minmax(0, 1fr))}.grid-cols-2{grid-template-columns:repeat(2, minmax(0, 1fr))}.flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.items-center{align-items:center}.justify-end{justify-content:flex-end}.justify-center{justify-content:center}.justify-between{justify-content:space-between}.gap-0\.5{gap:0.125rem}.gap-1{gap:0.25rem}.gap-1\.5{gap:0.375rem}.gap-2{gap:0.5rem}.gap-2\.5{gap:0.625rem}.gap-3{gap:0.75rem}.gap-4{gap:1rem}.overflow-hidden{overflow:hidden}.overflow-x-auto{overflow-x:auto}.overflow-y-auto{overflow-y:auto}.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rounded{border-radius:0.25rem}.rounded-full{border-radius:9999px}.rounded-lg{border-radius:0.5rem}.rounded-md{border-radius:0.375rem}.rounded-xl{border-radius:0.75rem}.border{border-width:1px}.border-b{border-bottom-width:1px}.border-l{border-left-width:1px}.border-r{border-right-width:1px}.border-t{border-top-width:1px}.border-amber-500\/40{border-color:rgb(245 158 11 / 0.4)}.border-amber-500\/50{border-color:rgb(245 158 11 / 0.5)}.border-sky-500\/40{border-color:rgb(14 165 233 / 0.4)}.border-slate-700{--tw-border-opacity:1;border-color:rgb(51 65 85 / var(--tw-border-opacity, 1))}.border-slate-700\/70{border-color:rgb(51 65 85 / 0.7)}.border-slate-700\/80{border-color:rgb(51 65 85 / 0.8)}.border-slate-800{--tw-border-opacity:1;border-color:rgb(30 41 59 / var(--tw-border-opacity, 1))}.border-slate-800\/80{border-color:rgb(30 41 59 / 0.8)}.border-amber-500\/30{border-color:rgb(245 158 11 / 0.3)}.border-amber-500\/60{border-color:rgb(245 158 11 / 0.6)}.border-amber-500\/70{border-color:rgb(245 158 11 / 0.7)}.border-emerald-500\/30{border-color:rgb(16 185 129 / 0.3)}.border-sky-500\/30{border-color:rgb(14 165 233 / 0.3)}.bg-\[\#0b1120\]{--tw-bg-opacity:1;background-color:rgb(11 17 32 / var(--tw-bg-opacity, 1))}.bg-\[\#0f172a\]{--tw-bg-opacity:1;background-color:rgb(15 23 42 / var(--tw-bg-opacity, 1))}.bg-amber-500{--tw-bg-opacity:1;background-color:rgb(245 158 11 / var(--tw-bg-opacity, 1))}.bg-amber-500\/15{background-color:rgb(245 158 11 / 0.15)}.bg-amber-500\/20{background-color:rgb(245 158 11 / 0.2)}.bg-black\/70{background-color:rgb(0 0 0 / 0.7)}.bg-rose-600{--tw-bg-opacity:1;background-color:rgb(225 29 72 / var(--tw-bg-opacity, 1))}.bg-sky-500\/20{background-color:rgb(14 165 233 / 0.2)}.bg-sky-600{--tw-bg-opacity:1;background-color:rgb(2 132 199 / var(--tw-bg-opacity, 1))}.bg-slate-400{--tw-bg-opacity:1;background-color:rgb(148 163 184 / var(--tw-bg-opacity, 1))}.bg-slate-700{--tw-bg-opacity:1;background-color:rgb(51 65 85 / var(--tw-bg-opacity, 1))}.bg-slate-800{--tw-bg-opacity:1;background-color:rgb(30 41 59 / var(--tw-bg-opacity, 1))}.bg-slate-900{--tw-bg-opacity:1;background-color:rgb(15 23 42 / var(--tw-bg-opacity, 1))}.bg-slate-900\/90{background-color:rgb(15 23 42 / 0.9)}.bg-slate-950{--tw-bg-opacity:1;background-color:rgb(2 6 23 / var(--tw-bg-opacity, 1))}.bg-emerald-500\/20{background-color:rgb(16 185 129 / 0.2)}.bg-slate-800\/90{background-color:rgb(30 41 59 / 0.9)}.bg-slate-900\/60{background-color:rgb(15 23 42 / 0.6)}.p-2{padding:0.5rem}.p-2\.5{padding:0.625rem}.p-3{padding:0.75rem}.p-3\.5{padding:0.875rem}.p-4{padding:1rem}.px-0\.5{padding-left:0.125rem;padding-right:0.125rem}.px-1{padding-left:0.25rem;padding-right:0.25rem}.px-1\.5{padding-left:0.375rem;padding-right:0.375rem}.px-2{padding-left:0.5rem;padding-right:0.5rem}.px-2\.5{padding-left:0.625rem;padding-right:0.625rem}.px-3{padding-left:0.75rem;padding-right:0.75rem}.px-3\.5{padding-left:0.875rem;padding-right:0.875rem}.px-4{padding-left:1rem;padding-right:1rem}.py-0\.5{padding-top:0.125rem;padding-bottom:0.125rem}.py-1{padding-top:0.25rem;padding-bottom:0.25rem}.py-1\.5{padding-top:0.375rem;padding-bottom:0.375rem}.py-2{padding-top:0.5rem;padding-bottom:0.5rem}.py-3{padding-top:0.75rem;padding-bottom:0.75rem}.pl-1{padding-left:0.25rem}.pl-2{padding-left:0.5rem}.pr-2{padding-right:0.5rem}.pt-1{padding-top:0.25rem}.pt-2{padding-top:0.5rem}.text-left{text-align:left}.text-center{text-align:center}.font-mono{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace}.text-\[10px\]{font-size:10px}.text-\[11px\]{font-size:11px}.text-\[9px\]{font-size:9px}.text-sm{font-size:0.875rem;line-height:1.25rem}.text-xs{font-size:0.75rem;line-height:1rem}.font-bold{font-weight:700}.font-medium{font-weight:500}.font-semibold{font-weight:600}.italic{font-style:italic}.leading-relaxed{line-height:1.625}.tracking-wider{letter-spacing:0.05em}.text-amber-300{--tw-text-opacity:1;color:rgb(252 211 77 / var(--tw-text-opacity, 1))}.text-amber-400{--tw-text-opacity:1;color:rgb(251 191 36 / var(--tw-text-opacity, 1))}.text-emerald-400{--tw-text-opacity:1;color:rgb(52 211 153 / var(--tw-text-opacity, 1))}.text-rose-300{--tw-text-opacity:1;color:rgb(253 164 175 / var(--tw-text-opacity, 1))}.text-sky-300{--tw-text-opacity:1;color:rgb(125 211 252 / var(--tw-text-opacity, 1))}.text-slate-100{--tw-text-opacity:1;color:rgb(241 245 249 / var(--tw-text-opacity, 1))}.text-slate-200{--tw-text-opacity:1;color:rgb(226 232 240 / var(--tw-text-opacity, 1))}.text-slate-300{--tw-text-opacity:1;color:rgb(203 213 225 / var(--tw-text-opacity, 1))}.text-slate-400{--tw-text-opacity:1;color:rgb(148 163 184 / var(--tw-text-opacity, 1))}.text-slate-500{--tw-text-opacity:1;color:rgb(100 116 139 / var(--tw-text-opacity, 1))}.text-slate-950{--tw-text-opacity:1;color:rgb(2 6 23 / var(--tw-text-opacity, 1))}.text-white{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.text-amber-200{--tw-text-opacity:1;color:rgb(253 230 138 / var(--tw-text-opacity, 1))}.text-amber-300\/80{color:rgb(252 211 77 / 0.8)}.text-emerald-200{--tw-text-opacity:1;color:rgb(167 243 208 / var(--tw-text-opacity, 1))}.text-emerald-300{--tw-text-opacity:1;color:rgb(110 231 183 / var(--tw-text-opacity, 1))}.text-sky-200{--tw-text-opacity:1;color:rgb(186 230 253 / var(--tw-text-opacity, 1))}.text-sky-400{--tw-text-opacity:1;color:rgb(56 189 248 / var(--tw-text-opacity, 1))}.accent-amber-500{accent-color:#f59e0b}.shadow{--tw-shadow:0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 1px 3px 0 var(--tw-shadow-color), 0 1px 2px -1px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-2xl{--tw-shadow:0 25px 50px -12px rgb(0 0 0 / 0.25);--tw-shadow-colored:0 25px 50px -12px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-inner{--tw-shadow:inset 0 2px 4px 0 rgb(0 0 0 / 0.05);--tw-shadow-colored:inset 0 2px 4px 0 var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.outline-none{outline:2px solid transparent;outline-offset:2px}.backdrop-blur-sm{--tw-backdrop-blur:blur(4px);-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.transition{transition-property:color, background-color, border-color, fill, stroke, opacity, box-shadow, transform, filter, -webkit-text-decoration-color, -webkit-backdrop-filter;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter, -webkit-text-decoration-color, -webkit-backdrop-filter;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.hover\:border-rose-500\/60:hover{border-color:rgb(244 63 94 / 0.6)}.hover\:border-slate-600:hover{--tw-border-opacity:1;border-color:rgb(71 85 105 / var(--tw-border-opacity, 1))}.hover\:bg-amber-400:hover{--tw-bg-opacity:1;background-color:rgb(251 191 36 / var(--tw-bg-opacity, 1))}.hover\:bg-amber-500\/25:hover{background-color:rgb(245 158 11 / 0.25)}.hover\:bg-rose-500:hover{--tw-bg-opacity:1;background-color:rgb(244 63 94 / var(--tw-bg-opacity, 1))}.hover\:bg-rose-900\/60:hover{background-color:rgb(136 19 55 / 0.6)}.hover\:bg-sky-500:hover{--tw-bg-opacity:1;background-color:rgb(14 165 233 / var(--tw-bg-opacity, 1))}.hover\:bg-slate-600:hover{--tw-bg-opacity:1;background-color:rgb(71 85 105 / var(--tw-bg-opacity, 1))}.hover\:bg-slate-700:hover{--tw-bg-opacity:1;background-color:rgb(51 65 85 / var(--tw-bg-opacity, 1))}.hover\:bg-slate-800:hover{--tw-bg-opacity:1;background-color:rgb(30 41 59 / var(--tw-bg-opacity, 1))}.hover\:text-amber-300:hover{--tw-text-opacity:1;color:rgb(252 211 77 / var(--tw-text-opacity, 1))}.hover\:text-rose-200:hover{--tw-text-opacity:1;color:rgb(254 205 211 / var(--tw-text-opacity, 1))}.hover\:text-white:hover{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.focus\:border-amber-500:focus{--tw-border-opacity:1;border-color:rgb(245 158 11 / var(--tw-border-opacity, 1))}.disabled\:opacity-35:disabled{opacity:0.35}@media (min-width: 640px){.sm\:inline{display:inline}.sm\:w-36{width:9rem}.sm\:grid-cols-2{grid-template-columns:repeat(2, minmax(0, 1fr))}.sm\:p-6{padding:1.5rem}}@media (min-width: 768px){.md\:flex{display:flex}}@media (min-width: 1024px){.lg\:flex{display:flex}}</style><style>*, ::before, ::after{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }::backdrop{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }/* ! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com */*,::after,::before{box-sizing:border-box;border-width:0;border-style:solid;border-color:#e5e7eb}::after,::before{--tw-content:''}:host,html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;tab-size:4;font-family:ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";font-feature-settings:normal;font-variation-settings:normal;-webkit-tap-highlight-color:transparent}body{margin:0;line-height:inherit}hr{height:0;color:inherit;border-top-width:1px}abbr:where([title]){-webkit-text-decoration:underline dotted;text-decoration:underline dotted}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}a{color:inherit;text-decoration:inherit}b,strong{font-weight:bolder}code,kbd,pre,samp{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;font-feature-settings:normal;font-variation-settings:normal;font-size:1em}small{font-size:80%}sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input,optgroup,select,textarea{font-family:inherit;font-feature-settings:inherit;font-variation-settings:inherit;font-size:100%;font-weight:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;margin:0;padding:0}button,select{text-transform:none}button,input:where([type=button]),input:where([type=reset]),input:where([type=submit]){-webkit-appearance:button;background-color:transparent;background-image:none}:-moz-focusring{outline:auto}:-moz-ui-invalid{box-shadow:none}progress{vertical-align:baseline}::-webkit-inner-spin-button,::-webkit-outer-spin-button{height:auto}[type=search]{-webkit-appearance:textfield;outline-offset:-2px}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-file-upload-button{-webkit-appearance:button;font:inherit}summary{display:list-item}blockquote,dd,dl,figure,h1,h2,h3,h4,h5,h6,hr,p,pre{margin:0}fieldset{margin:0;padding:0}legend{padding:0}menu,ol,ul{list-style:none;margin:0;padding:0}dialog{padding:0}textarea{resize:vertical}input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}[role=button],button{cursor:pointer}:disabled{cursor:default}audio,canvas,embed,iframe,img,object,svg,video{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}[hidden]:where(:not([hidden=until-found])){display:none}.pointer-events-none{pointer-events:none}.fixed{position:fixed}.inset-0{inset:0px}.bottom-12{bottom:3rem}.right-4{right:1rem}.z-50{z-index:50}.z-\[60\]{z-index:60}.z-\[70\]{z-index:70}.mx-auto{margin-left:auto;margin-right:auto}.mb-0\.5{margin-bottom:0.125rem}.mb-1{margin-bottom:0.25rem}.ml-1{margin-left:0.25rem}.mr-1\.5{margin-right:0.375rem}.mt-1{margin-top:0.25rem}.flex{display:flex}.grid{display:grid}.hidden{display:none}.h-1\.5{height:0.375rem}.h-10{height:2.5rem}.h-12{height:3rem}.h-6{height:1.5rem}.h-7{height:1.75rem}.h-full{height:100%}.h-screen{height:100vh}.max-h-\[85vh\]{max-height:85vh}.max-h-\[90vh\]{max-height:90vh}.min-h-0{min-height:0px}.w-1\.5{width:0.375rem}.w-14{width:3.5rem}.w-16{width:4rem}.w-28{width:7rem}.w-40{width:10rem}.w-52{width:13rem}.w-7{width:1.75rem}.w-8{width:2rem}.w-full{width:100%}.min-w-0{min-width:0px}.min-w-\[4px\]{min-width:4px}.max-w-3xl{max-width:48rem}.max-w-lg{max-width:32rem}.max-w-md{max-width:28rem}.max-w-sm{max-width:24rem}.flex-1{flex:1 1 0%}.shrink-0{flex-shrink:0}.cursor-pointer{cursor:pointer}.resize-y{resize:vertical}.grid-cols-1{grid-template-columns:repeat(1, minmax(0, 1fr))}.grid-cols-2{grid-template-columns:repeat(2, minmax(0, 1fr))}.flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.items-center{align-items:center}.justify-end{justify-content:flex-end}.justify-center{justify-content:center}.justify-between{justify-content:space-between}.gap-0\.5{gap:0.125rem}.gap-1{gap:0.25rem}.gap-1\.5{gap:0.375rem}.gap-2{gap:0.5rem}.gap-2\.5{gap:0.625rem}.gap-3{gap:0.75rem}.gap-4{gap:1rem}.overflow-hidden{overflow:hidden}.overflow-x-auto{overflow-x:auto}.overflow-y-auto{overflow-y:auto}.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rounded{border-radius:0.25rem}.rounded-full{border-radius:9999px}.rounded-lg{border-radius:0.5rem}.rounded-md{border-radius:0.375rem}.rounded-xl{border-radius:0.75rem}.border{border-width:1px}.border-b{border-bottom-width:1px}.border-l{border-left-width:1px}.border-r{border-right-width:1px}.border-t{border-top-width:1px}.border-amber-500\/30{border-color:rgb(245 158 11 / 0.3)}.border-amber-500\/40{border-color:rgb(245 158 11 / 0.4)}.border-amber-500\/50{border-color:rgb(245 158 11 / 0.5)}.border-amber-500\/60{border-color:rgb(245 158 11 / 0.6)}.border-amber-500\/70{border-color:rgb(245 158 11 / 0.7)}.border-emerald-500\/30{border-color:rgb(16 185 129 / 0.3)}.border-sky-500\/30{border-color:rgb(14 165 233 / 0.3)}.border-sky-500\/40{border-color:rgb(14 165 233 / 0.4)}.border-slate-700{--tw-border-opacity:1;border-color:rgb(51 65 85 / var(--tw-border-opacity, 1))}.border-slate-700\/70{border-color:rgb(51 65 85 / 0.7)}.border-slate-700\/80{border-color:rgb(51 65 85 / 0.8)}.border-slate-800{--tw-border-opacity:1;border-color:rgb(30 41 59 / var(--tw-border-opacity, 1))}.border-slate-800\/80{border-color:rgb(30 41 59 / 0.8)}.bg-\[\#0b1120\]{--tw-bg-opacity:1;background-color:rgb(11 17 32 / var(--tw-bg-opacity, 1))}.bg-\[\#0f172a\]{--tw-bg-opacity:1;background-color:rgb(15 23 42 / var(--tw-bg-opacity, 1))}.bg-amber-500{--tw-bg-opacity:1;background-color:rgb(245 158 11 / var(--tw-bg-opacity, 1))}.bg-amber-500\/15{background-color:rgb(245 158 11 / 0.15)}.bg-amber-500\/20{background-color:rgb(245 158 11 / 0.2)}.bg-black\/70{background-color:rgb(0 0 0 / 0.7)}.bg-emerald-500\/20{background-color:rgb(16 185 129 / 0.2)}.bg-rose-600{--tw-bg-opacity:1;background-color:rgb(225 29 72 / var(--tw-bg-opacity, 1))}.bg-sky-500\/20{background-color:rgb(14 165 233 / 0.2)}.bg-sky-600{--tw-bg-opacity:1;background-color:rgb(2 132 199 / var(--tw-bg-opacity, 1))}.bg-slate-400{--tw-bg-opacity:1;background-color:rgb(148 163 184 / var(--tw-bg-opacity, 1))}.bg-slate-700{--tw-bg-opacity:1;background-color:rgb(51 65 85 / var(--tw-bg-opacity, 1))}.bg-slate-800{--tw-bg-opacity:1;background-color:rgb(30 41 59 / var(--tw-bg-opacity, 1))}.bg-slate-800\/90{background-color:rgb(30 41 59 / 0.9)}.bg-slate-900{--tw-bg-opacity:1;background-color:rgb(15 23 42 / var(--tw-bg-opacity, 1))}.bg-slate-900\/60{background-color:rgb(15 23 42 / 0.6)}.bg-slate-900\/90{background-color:rgb(15 23 42 / 0.9)}.bg-slate-950{--tw-bg-opacity:1;background-color:rgb(2 6 23 / var(--tw-bg-opacity, 1))}.p-2{padding:0.5rem}.p-2\.5{padding:0.625rem}.p-3{padding:0.75rem}.p-3\.5{padding:0.875rem}.p-4{padding:1rem}.px-0\.5{padding-left:0.125rem;padding-right:0.125rem}.px-1{padding-left:0.25rem;padding-right:0.25rem}.px-1\.5{padding-left:0.375rem;padding-right:0.375rem}.px-2{padding-left:0.5rem;padding-right:0.5rem}.px-2\.5{padding-left:0.625rem;padding-right:0.625rem}.px-3{padding-left:0.75rem;padding-right:0.75rem}.px-3\.5{padding-left:0.875rem;padding-right:0.875rem}.px-4{padding-left:1rem;padding-right:1rem}.py-0\.5{padding-top:0.125rem;padding-bottom:0.125rem}.py-1{padding-top:0.25rem;padding-bottom:0.25rem}.py-1\.5{padding-top:0.375rem;padding-bottom:0.375rem}.py-2{padding-top:0.5rem;padding-bottom:0.5rem}.py-3{padding-top:0.75rem;padding-bottom:0.75rem}.pl-1{padding-left:0.25rem}.pl-2{padding-left:0.5rem}.pr-2{padding-right:0.5rem}.pt-1{padding-top:0.25rem}.pt-2{padding-top:0.5rem}.text-left{text-align:left}.text-center{text-align:center}.font-mono{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace}.text-\[10px\]{font-size:10px}.text-\[11px\]{font-size:11px}.text-\[9px\]{font-size:9px}.text-sm{font-size:0.875rem;line-height:1.25rem}.text-xs{font-size:0.75rem;line-height:1rem}.font-bold{font-weight:700}.font-medium{font-weight:500}.font-semibold{font-weight:600}.italic{font-style:italic}.leading-relaxed{line-height:1.625}.tracking-wider{letter-spacing:0.05em}.text-amber-200{--tw-text-opacity:1;color:rgb(253 230 138 / var(--tw-text-opacity, 1))}.text-amber-300{--tw-text-opacity:1;color:rgb(252 211 77 / var(--tw-text-opacity, 1))}.text-amber-300\/80{color:rgb(252 211 77 / 0.8)}.text-amber-400{--tw-text-opacity:1;color:rgb(251 191 36 / var(--tw-text-opacity, 1))}.text-emerald-200{--tw-text-opacity:1;color:rgb(167 243 208 / var(--tw-text-opacity, 1))}.text-emerald-300{--tw-text-opacity:1;color:rgb(110 231 183 / var(--tw-text-opacity, 1))}.text-emerald-400{--tw-text-opacity:1;color:rgb(52 211 153 / var(--tw-text-opacity, 1))}.text-rose-300{--tw-text-opacity:1;color:rgb(253 164 175 / var(--tw-text-opacity, 1))}.text-sky-200{--tw-text-opacity:1;color:rgb(186 230 253 / var(--tw-text-opacity, 1))}.text-sky-300{--tw-text-opacity:1;color:rgb(125 211 252 / var(--tw-text-opacity, 1))}.text-sky-400{--tw-text-opacity:1;color:rgb(56 189 248 / var(--tw-text-opacity, 1))}.text-slate-100{--tw-text-opacity:1;color:rgb(241 245 249 / var(--tw-text-opacity, 1))}.text-slate-200{--tw-text-opacity:1;color:rgb(226 232 240 / var(--tw-text-opacity, 1))}.text-slate-300{--tw-text-opacity:1;color:rgb(203 213 225 / var(--tw-text-opacity, 1))}.text-slate-400{--tw-text-opacity:1;color:rgb(148 163 184 / var(--tw-text-opacity, 1))}.text-slate-500{--tw-text-opacity:1;color:rgb(100 116 139 / var(--tw-text-opacity, 1))}.text-slate-950{--tw-text-opacity:1;color:rgb(2 6 23 / var(--tw-text-opacity, 1))}.text-white{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.accent-amber-500{accent-color:#f59e0b}.shadow{--tw-shadow:0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 1px 3px 0 var(--tw-shadow-color), 0 1px 2px -1px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-2xl{--tw-shadow:0 25px 50px -12px rgb(0 0 0 / 0.25);--tw-shadow-colored:0 25px 50px -12px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-inner{--tw-shadow:inset 0 2px 4px 0 rgb(0 0 0 / 0.05);--tw-shadow-colored:inset 0 2px 4px 0 var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.outline-none{outline:2px solid transparent;outline-offset:2px}.backdrop-blur-sm{--tw-backdrop-blur:blur(4px);-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.transition{transition-property:color, background-color, border-color, fill, stroke, opacity, box-shadow, transform, filter, -webkit-text-decoration-color, -webkit-backdrop-filter;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter, -webkit-text-decoration-color, -webkit-backdrop-filter;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.hover\:border-rose-500\/60:hover{border-color:rgb(244 63 94 / 0.6)}.hover\:border-slate-600:hover{--tw-border-opacity:1;border-color:rgb(71 85 105 / var(--tw-border-opacity, 1))}.hover\:border-amber-500\/60:hover{border-color:rgb(245 158 11 / 0.6)}.hover\:bg-amber-400:hover{--tw-bg-opacity:1;background-color:rgb(251 191 36 / var(--tw-bg-opacity, 1))}.hover\:bg-amber-500\/25:hover{background-color:rgb(245 158 11 / 0.25)}.hover\:bg-rose-500:hover{--tw-bg-opacity:1;background-color:rgb(244 63 94 / var(--tw-bg-opacity, 1))}.hover\:bg-rose-900\/60:hover{background-color:rgb(136 19 55 / 0.6)}.hover\:bg-sky-500:hover{--tw-bg-opacity:1;background-color:rgb(14 165 233 / var(--tw-bg-opacity, 1))}.hover\:bg-slate-600:hover{--tw-bg-opacity:1;background-color:rgb(71 85 105 / var(--tw-bg-opacity, 1))}.hover\:bg-slate-700:hover{--tw-bg-opacity:1;background-color:rgb(51 65 85 / var(--tw-bg-opacity, 1))}.hover\:bg-slate-800:hover{--tw-bg-opacity:1;background-color:rgb(30 41 59 / var(--tw-bg-opacity, 1))}.hover\:text-amber-300:hover{--tw-text-opacity:1;color:rgb(252 211 77 / var(--tw-text-opacity, 1))}.hover\:text-rose-200:hover{--tw-text-opacity:1;color:rgb(254 205 211 / var(--tw-text-opacity, 1))}.hover\:text-white:hover{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.hover\:text-amber-200:hover{--tw-text-opacity:1;color:rgb(253 230 138 / var(--tw-text-opacity, 1))}.focus\:border-amber-500:focus{--tw-border-opacity:1;border-color:rgb(245 158 11 / var(--tw-border-opacity, 1))}.disabled\:opacity-35:disabled{opacity:0.35}@media (min-width: 640px){.sm\:inline{display:inline}.sm\:w-36{width:9rem}.sm\:grid-cols-2{grid-template-columns:repeat(2, minmax(0, 1fr))}.sm\:p-6{padding:1.5rem}}@media (min-width: 768px){.md\:flex{display:flex}}@media (min-width: 1024px){.lg\:flex{display:flex}}</style></head>
 <body class="h-screen flex flex-col overflow-hidden bg-[#0b1120] text-slate-100">
 
   <!-- アプリ本体 -->
@@ -72,31 +970,180 @@
       </div>
 
       <!-- プロジェクト名 -->
-      <input
-        id="projectTitleInput"
-        type="text"
-        value="無題の台本"
-        placeholder="台本タイトル"
-        aria-label="台本タイトル"
-        class="viewer-hide bg-slate-900/90 border border-slate-700/80 focus:border-amber-500 rounded px-2 py-1 text-xs font-medium text-slate-100 w-28 sm:w-36 shrink-0 outline-none"
-      />
-      <span id="viewerProjectTitle" class="hidden text-xs font-semibold text-slate-200 px-1 shrink-0"></span>
-<!-- ... existing code ... -->
+      <input id="projectTitleInput" type="text" value="無題の台本" placeholder="台本タイトル" aria-label="台本タイトル" class="viewer-hide bg-slate-900/90 border border-slate-700/80 focus:border-amber-500 rounded px-2 py-1 text-xs font-medium text-slate-100 w-28 sm:w-36 shrink-0 outline-none">
+      <span id="viewerProjectTitle" class="hidden text-xs font-semibold text-slate-200 px-1 shrink-0">無題の台本</span>
+      <span id="viewerBadge" class="hidden px-2 py-0.5 rounded-full bg-sky-500/20 border border-sky-500/40 text-sky-300 text-[10px] font-medium shrink-0">閲覧のみ</span>
+
+      <!-- プロジェクト一覧 -->
+      <button onclick="openProjectsModal()" class="viewer-hide px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1 shrink-0" title="台本の一覧・新規作成・表示名変更">
+        <i class="fa-solid fa-folder-open text-amber-400 text-[11px]"></i>一覧
+      </button>
+
+      <!-- 同期状態バッジ -->
+      <div id="syncBadge" class="px-2 py-1 rounded-full bg-slate-900 border border-slate-700 text-[10px] text-slate-300 flex items-center gap-1.5 shrink-0">
+        <span id="syncDot" class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
+        <span id="syncText">ローカル保存</span>
+      </div>
+
+      <!-- 元に戻す / やり直し -->
+      <div class="viewer-hide flex items-center gap-0.5 shrink-0">
+        <button id="undoBtn" onclick="undo()" class="w-7 h-7 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-slate-300 disabled:opacity-35 flex items-center justify-center" title="元に戻す (Ctrl+Z)">
+          <i class="fa-solid fa-rotate-left text-[11px]"></i>
+        </button>
+        <button id="redoBtn" onclick="redo()" class="w-7 h-7 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-slate-300 disabled:opacity-35 flex items-center justify-center" title="やり直し (Ctrl+Y)" disabled="">
+          <i class="fa-solid fa-rotate-right text-[11px]"></i>
+        </button>
+      </div>
+
+      <!-- 台本形式切替 -->
+      <select id="layoutModeSelect" onchange="changeLayoutMode(this.value)" class="viewer-hide bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100 shrink-0 outline-none cursor-pointer" title="台本の表示形式">
+        <option value="storyboard">形式: 映像台本</option>
+        <option value="stage">形式: 舞台台本</option>
+        <option value="scenario">形式: シナリオ</option>
+      </select>
+
+      <!-- 撮影方法欄切替（映像台本時） -->
+      <select id="cameraModeSelect" onchange="changeCameraMode(this.value)" class="viewer-hide bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100 shrink-0 outline-none cursor-pointer" title="撮影方法欄の向き・表示">
+        <option value="vertical">撮影欄: 縦</option>
+        <option value="horizontal">撮影欄: 横</option>
+        <option value="none">撮影欄: なし</option>
+      </select>
+
+      <!-- 行一覧 / 縦書き 切替 -->
+      <button id="viewModeBtn" onclick="toggleViewMode()" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-sky-300 flex items-center gap-1 shrink-0" title="縦書きスライドと行一覧エディタを切替 (Alt+V)">
+        <i id="viewModeIcon" class="fa-solid fa-list text-[11px]"></i>
+        <span id="viewModeLabel">行一覧</span>
+      </button>
+
+      <div class="flex-1 min-w-[4px]"></div>
+
+      <!-- 入出力・共有ボタン -->
+      <button onclick="downloadJson()" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200 flex items-center gap-1 shrink-0" title="JSONファイルとして端末に保存">
+        <i class="fa-solid fa-download text-emerald-400 text-[11px]"></i>保存
+      </button>
+      <button onclick="triggerJsonImport()" class="viewer-hide px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200 flex items-center gap-1 shrink-0" title="保存したJSONファイルを読み込む">
+        <i class="fa-solid fa-upload text-emerald-400 text-[11px]"></i>読込
+      </button>
+      <button onclick="exportTxt()" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200 flex items-center gap-1 shrink-0" title="テキストファイル(.txt)で書き出し">
+        <i class="fa-solid fa-file-lines text-slate-300 text-[11px]"></i>TXT
+      </button>
+      <button onclick="printAllSlides()" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200 flex items-center gap-1 shrink-0" title="印刷 / PDF出力">
+        <i class="fa-solid fa-print text-slate-200 text-[11px]"></i>印刷
+      </button>
+      <button onclick="openShareModal()" class="viewer-hide px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs flex items-center gap-1 shrink-0 shadow" title="共有リンク・Firebaseリアルタイム同時編集設定">
+        <i class="fa-solid fa-share-nodes text-[11px]"></i>共有・メンバー
+      </button>
+      <button onclick="confirmResetProject()" class="viewer-hide px-2 py-1 rounded bg-slate-800 hover:bg-rose-900/60 border border-slate-700 hover:border-rose-500/60 text-xs text-slate-300 hover:text-rose-200 shrink-0" title="この台本を初期状態に戻す">
+        初期化
+      </button>
+    </header>
+
     <!-- メイン3カラム領域 -->
     <div class="flex flex-1 min-h-0 overflow-hidden">
 
-      <!-- 左カラム：ページ一覧（サムネイル＆追加） -->
+      <!-- 左カラム：ページ一覧 -->
       <aside class="viewer-hide w-40 shrink-0 bg-[#0f172a] border-r border-slate-800 flex flex-col min-h-0 hidden md:flex">
-<!-- ... existing code ... -->
+        <div class="px-3 py-2 border-b border-slate-800 flex items-center justify-between">
+          <span class="text-[11px] font-semibold text-slate-300">ページ一覧</span>
+          <span id="pageCountBadge" class="text-[10px] text-slate-400">3頁</span>
+        </div>
+
+        <div id="slideListContainer" class="flex-1 overflow-y-auto p-2 flex flex-col gap-1.5">
+          <button type="button" onclick="selectSlide(0)" class="w-full text-left p-2 rounded-lg border transition bg-slate-900/60 border-slate-800 hover:border-slate-600">
+            <div class="flex items-center justify-between mb-1">
+              <span class="px-1.5 py-0.5 rounded text-[9px] font-semibold border bg-amber-500/20 text-amber-300 border-amber-500/30">表紙</span>
+            </div>
+            <div class="text-[11px] font-medium text-slate-200 truncate">1. 無題の台本</div>
+          </button>
+        
+          <button type="button" onclick="selectSlide(1)" class="w-full text-left p-2 rounded-lg border transition bg-slate-900/60 border-slate-800 hover:border-slate-600">
+            <div class="flex items-center justify-between mb-1">
+              <span class="px-1.5 py-0.5 rounded text-[9px] font-semibold border bg-sky-500/20 text-sky-300 border-sky-500/30">出演者</span>
+            </div>
+            <div class="text-[11px] font-medium text-slate-200 truncate">2. 役 2名</div>
+          </button>
+        
+          <button type="button" onclick="selectSlide(2)" class="w-full text-left p-2 rounded-lg border transition bg-slate-800/90 border-amber-500/70 shadow-inner">
+            <div class="flex items-center justify-between mb-1">
+              <span class="px-1.5 py-0.5 rounded text-[9px] font-semibold border bg-emerald-500/20 text-emerald-300 border-emerald-500/30">本編</span>
+            </div>
+            <div class="text-[11px] font-medium text-slate-200 truncate">3. 本編 3</div>
+          </button>
+        </div>
+
+        <div class="p-2 border-t border-slate-800 flex flex-col gap-1.5">
+          <span class="text-[10px] text-slate-500 px-0.5">ページを追加</span>
+          <div class="grid grid-cols-2 gap-1">
+            <button onclick="addSlide('cover')" class="px-1.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-[10px] text-slate-200">頁: 表紙</button>
+            <button onclick="addSlide('toc')" class="px-1.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-[10px] text-slate-200">頁: 目次</button>
+            <button onclick="addSlide('cast')" class="px-1.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-[10px] text-slate-200">頁: 出演者</button>
+            <button onclick="addSlide('memo')" class="px-1.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-[10px] text-slate-200">頁: メモ</button>
+          </div>
+          <button onclick="addSlide('script')" class="w-full py-1.5 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/50 text-amber-300 font-semibold text-[11px] transition">
+            ＋ 頁: 本編 (Alt+N)
+          </button>
+        </div>
+      </aside>
+
       <!-- 中央カラム：用紙キャンバス or 行一覧エディタ -->
       <main class="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
         <!-- 縦書きスライド表示 -->
         <div id="slideStage" class="slide-canvas-scroll">
-          <div id="slideFitWrapper" class="slide-fit-wrapper">
-            <div id="activeSlidePaper" class="slide-paper theme-light size-a4-landscape"></div>
+          <div id="slideFitWrapper" class="slide-fit-wrapper" style="width: 810px; height: 573px;">
+            <div id="activeSlidePaper" class="slide-paper theme-light size-a4-landscape" style="transform: scale(0.77);"><div class="slide-paper-inner"><div class="v-sb-outer cam-vertical"><div class="v-sb-scenes-row"><div class="v-sb-scene-group"><div class="v-sb-pillar-col" data-block-id="blk_myd0kfij_qib4m" style="width: 34px;"><div class="v-sb-scene-num" aria-label="シーン1">1</div><div class="v-sb-pillar-body"><div class="v-sb-pillar-text" contenteditable="true" data-block-id="blk_myd0kfij_qib4m" data-field="text" data-placeholder="場面名・場所"></div><span class="block-actions viewer-hide" contenteditable="false"><button type="button" onclick="addBlockAfter('blk_myd0kfij_qib4m','serif')" title="この場面にセリフ追加"><i class="fa-solid fa-plus"></i></button><button type="button" onclick="deleteBlock('blk_myd0kfij_qib4m')" class="btn-del" title="この柱を削除"><i class="fa-regular fa-trash-can"></i></button></span></div></div><div class="v-sb-script-col" style="width: 90px;"><div class="v-sb-script-head"></div><div class="v-sb-script-area" style="width: auto;"><div class="v-sb-block v-sb-serif" data-block-id="blk_myd0kfij_gnorf"><span class="v-sb-role-wrap"><span class="v-sb-role" contenteditable="true" data-block-id="blk_myd0kfij_gnorf" data-field="role" data-placeholder="役名">ジャック</span><span class="v-sb-colon">：</span></span><span class="v-sb-serif-text" contenteditable="true" data-block-id="blk_myd0kfij_gnorf" data-field="text" data-placeholder="セリフ">おい</span><span class="block-actions viewer-hide" contenteditable="false" style=""><button type="button" onclick="moveBlock('blk_myd0kfij_gnorf',-1)" title="前へ (Alt+↑)"><i class="fa-solid fa-arrow-right"></i></button><button type="button" onclick="moveBlock('blk_myd0kfij_gnorf',1)" title="後へ (Alt+↓)"><i class="fa-solid fa-arrow-left"></i></button><button type="button" onclick="addBlockAfter('blk_myd0kfij_gnorf','serif')" title="セリフ行を追加"><i class="fa-solid fa-plus"></i></button><button type="button" onclick="deleteBlock('blk_myd0kfij_gnorf')" class="btn-del" title="削除"><i class="fa-regular fa-trash-can"></i></button></span></div><div class="v-sb-block v-sb-serif" data-block-id="blk_myd0kpji_nm7c3"><span class="v-sb-role-wrap"><span class="v-sb-role" contenteditable="true" data-block-id="blk_myd0kpji_nm7c3" data-field="role" data-placeholder="役名">チンピラ</span><span class="v-sb-colon">：</span></span><span class="v-sb-serif-text" contenteditable="true" data-block-id="blk_myd0kpji_nm7c3" data-field="text" data-placeholder="セリフ">あん？
+</span><span class="block-actions viewer-hide" contenteditable="false" style=""><button type="button" onclick="moveBlock('blk_myd0kpji_nm7c3',-1)" title="前へ (Alt+↑)"><i class="fa-solid fa-arrow-right"></i></button><button type="button" onclick="moveBlock('blk_myd0kpji_nm7c3',1)" title="後へ (Alt+↓)"><i class="fa-solid fa-arrow-left"></i></button><button type="button" onclick="addBlockAfter('blk_myd0kpji_nm7c3','serif')" title="セリフ行を追加"><i class="fa-solid fa-plus"></i></button><button type="button" onclick="deleteBlock('blk_myd0kpji_nm7c3')" class="btn-del" title="削除"><i class="fa-regular fa-trash-can"></i></button></span></div></div></div></div><div class="v-sb-filler-col"><div class="v-sb-filler-head"></div><div class="v-sb-filler-body" data-drop-zone="script"></div></div></div><div class="v-sb-camera-row"><div class="v-sb-camera-label">撮影方法</div><div class="v-sb-camera-text" contenteditable="true" data-slide-field="cameraNote" data-placeholder="カメラ・音・照明など"></div></div></div></div></div>
           </div>
         </div>
-<!-- ... existing code ... -->
+
+        <!-- 行一覧エディタ（横書き高速入力用） -->
+        <div id="listEditorStage" class="hidden flex-1 min-h-0 overflow-y-auto bg-[#0b1120] p-4 sm:p-6">
+          <div id="listEditorInner" class="max-w-3xl mx-auto flex flex-col gap-3"></div>
+        </div>
+
+        <!-- 下段コントロールバー -->
+        <footer class="h-10 shrink-0 bg-[#0f172a] border-t border-slate-800 px-2.5 flex items-center justify-between gap-2 overflow-x-auto">
+          <!-- 左側：ページ送り -->
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button onclick="prevSlide()" class="w-7 h-6 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 flex items-center justify-center" title="前のページ">
+              <i class="fa-solid fa-chevron-left text-[10px]"></i>
+            </button>
+            <span id="pageIndicator" class="text-[11px] font-medium text-slate-200 w-14 text-center">3 / 3</span>
+            <button onclick="nextSlide()" class="w-7 h-6 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 flex items-center justify-center" title="次のページ">
+              <i class="fa-solid fa-chevron-right text-[10px]"></i>
+            </button>
+
+            <div class="viewer-hide flex items-center gap-1 pl-2 ml-1 border-l border-slate-800">
+              <button onclick="duplicateCurrentSlide()" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700/70 text-[10px] text-slate-300" title="このページを複製">
+                <i class="fa-regular fa-copy"></i>
+              </button>
+              <button onclick="moveCurrentSlide(-1)" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700/70 text-[10px] text-slate-300" title="前へ移動">
+                <i class="fa-solid fa-arrow-up"></i>
+              </button>
+              <button onclick="moveCurrentSlide(1)" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700/70 text-[10px] text-slate-300" title="後ろへ移動">
+                <i class="fa-solid fa-arrow-down"></i>
+              </button>
+              <button onclick="confirmDeleteCurrentSlide()" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-rose-900/60 border border-slate-700/70 text-[10px] text-rose-300" title="このページを削除">
+                <i class="fa-regular fa-trash-can"></i>
+              </button>
+            </div>
+          </div>
+
+          <!-- 右側：用紙・テーマ・向き・フィット・文字サイズ -->
+          <div class="flex items-center gap-1.5 shrink-0">
+            <select id="paperSizeSelect" onchange="changePaperSize(this.value)" class="viewer-hide bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded px-1.5 py-0.5 text-[11px] text-slate-200 outline-none cursor-pointer">
+              <option value="size-a4-landscape">A4 横</option>
+              <option value="size-a4-portrait">A4 縦</option>
+              <option value="size-b5-landscape">B5 横</option>
+              <option value="size-b5-portrait">B5 縦</option>
+              <option value="size-16-9">16:9</option>
+            </select>
+
+            <select id="paperThemeSelect" onchange="changePaperTheme(this.value)" class="viewer-hide bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded px-1.5 py-0.5 text-[11px] text-slate-200 outline-none cursor-pointer">
+              <option value="theme-light">紙: 白</option>
+              <option value="theme-cream">紙: クリーム</option>
+              <option value="theme-dark">紙: 黒</option>
+            </select>
+
             <!-- 表紙・目次・出演者・メモ用の縦書き/横書き切替 -->
             <button id="slideOrientationBtn" onclick="toggleCurrentSlideOrientation()" class="viewer-hide hidden px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-amber-500/40 text-amber-300 text-[11px] font-medium flex items-center gap-1" title="このページの文字の縦横を切替">
               <i class="fa-solid fa-right-left text-[9px]"></i><span id="slideOrientationLabel">縦書き</span>
@@ -104,12 +1151,12 @@
 
             <!-- 用紙フィット / 等倍100% 切替 -->
             <button id="fitZoomBtn" onclick="togglePaperFitMode()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] text-slate-200 flex items-center gap-1 shrink-0" title="用紙の全体表示 / 等倍(100%) を切替">
-              <i class="fa-solid fa-up-right-and-down-left-from-center text-[9px] text-amber-400"></i><span id="fitZoomLabel">全体</span>
+              <i class="fa-solid fa-up-right-and-down-left-from-center text-[9px] text-amber-400"></i><span id="fitZoomLabel">全体 77%</span>
             </button>
 
             <div class="flex items-center gap-1.5 text-[11px] text-slate-300 pl-1 border-l border-slate-800">
               <i class="fa-solid fa-text-height text-slate-400 text-[10px]"></i>
-              <input id="scaleSlider" type="range" min="0.7" max="1.4" step="0.05" value="1" oninput="changeScriptScale(this.value)" class="w-16 accent-amber-500" />
+              <input id="scaleSlider" type="range" min="0.7" max="1.4" step="0.05" value="1" oninput="changeScriptScale(this.value)" class="w-16 accent-amber-500">
               <span id="scaleLabel" class="w-8 text-[10px] text-slate-400">100%</span>
             </div>
           </div>
@@ -118,27 +1165,982 @@
 
       <!-- 右カラム：クイック追加・表紙入力・登場人物D&D -->
       <aside class="viewer-hide w-52 shrink-0 bg-[#0f172a] border-l border-slate-800 p-2.5 flex flex-col gap-3 overflow-y-auto hidden lg:flex">
-<!-- ... existing code ... -->
-    let viewMode = 'slide'; // 'slide' | 'list'
-    let paperFitMode = 'fit'; // 'fit'（画面に全体フィット） | 'actual'（等倍100%）
+        <!-- ページ種類に応じた操作パネル -->
+        <div id="rightContextPanel" class="flex flex-col gap-1.5">
+          <div class="flex items-center gap-1.5 text-[11px] font-semibold text-amber-300 mb-0.5">
+            <i class="fa-solid fa-bolt text-[10px]"></i>クイック追加
+          </div>
+          <button onclick="addScriptBlock('pillar')" class="w-full px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-amber-500/30 text-left text-[11px] text-amber-200 flex items-center justify-between transition">
+            <span><i class="fa-regular fa-square text-amber-400 mr-1.5"></i>柱 (場面)</span>
+            <kbd class="text-[9px] text-slate-400">Alt+1</kbd>
+          </button>
+          <button onclick="addScriptBlock('togaki')" class="w-full px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-left text-[11px] text-sky-200 flex items-center justify-between transition">
+            <span><i class="fa-solid fa-align-left text-sky-400 mr-1.5"></i>ト書き</span>
+            <kbd class="text-[9px] text-slate-400">Alt+2</kbd>
+          </button>
+          <button onclick="addScriptBlock('serif')" class="w-full px-2.5 py-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/60 text-left text-[11px] font-semibold text-amber-200 flex items-center justify-between transition">
+            <span><i class="fa-regular fa-comment-dots text-amber-400 mr-1.5"></i>役名：セリフ</span>
+            <kbd class="text-[9px] text-amber-300/80">Alt+3</kbd>
+          </button>
+          <button onclick="addScriptBlock('memo')" class="w-full px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-left text-[11px] text-emerald-200 flex items-center justify-between transition">
+            <span><i class="fa-regular fa-note-sticky text-emerald-400 mr-1.5"></i>メモ</span>
+            <kbd class="text-[9px] text-slate-400">Alt+4</kbd>
+          </button>
+          <button onclick="addSmartNextBlock()" class="mt-1 w-full px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-left text-[11px] text-slate-200 flex items-center justify-between transition">
+            <span>次の行を追加</span>
+            <kbd class="text-[9px] text-slate-400 font-mono">Ctrl+Enter</kbd>
+          </button>
+        </div>
+
+        <!-- 登場人物リスト（クリックで追加・ドラッグ可） -->
+        <div class="pt-2 border-t border-slate-800 flex flex-col gap-2">
+          <div class="flex items-center gap-1.5 text-[11px] font-semibold text-sky-300">
+            <i class="fa-solid fa-users text-[10px]"></i>登場人物
+          </div>
+          <p class="text-[10px] leading-relaxed text-slate-400">
+            出演者欄や下の入力で役名を追加できます。クリックでセリフ行を追加します。
+          </p>
+          <div id="characterChips" class="flex flex-wrap gap-1">
+        <button type="button" draggable="true" data-role="ジャック" ondragstart="event.dataTransfer.setData('text/plain', this.dataset.role || '')" onclick="insertSerifWithRole(this.dataset.role || '')" class="px-2 py-0.5 rounded-full bg-slate-800 hover:bg-amber-500/25 border border-slate-700 hover:border-amber-500/60 text-[10px] text-slate-200 hover:text-amber-200 transition" title="クリックでこの役名のセリフ行を追加">ジャック</button>
+      
+        <button type="button" draggable="true" data-role="チンピラ" ondragstart="event.dataTransfer.setData('text/plain', this.dataset.role || '')" onclick="insertSerifWithRole(this.dataset.role || '')" class="px-2 py-0.5 rounded-full bg-slate-800 hover:bg-amber-500/25 border border-slate-700 hover:border-amber-500/60 text-[10px] text-slate-200 hover:text-amber-200 transition" title="クリックでこの役名のセリフ行を追加">チンピラ</button>
+      </div>
+          <div class="flex gap-1">
+            <input id="quickCharInput" type="text" placeholder="役名を追加" class="flex-1 min-w-0 bg-slate-900 border border-slate-700 focus:border-amber-500 rounded px-2 py-1 text-[11px] text-slate-100 outline-none" onkeydown="if(event.key==='Enter'&amp;&amp;!event.isComposing){event.preventDefault();addQuickCharacter();}">
+            <button onclick="addQuickCharacter()" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-amber-300 font-semibold">＋</button>
+          </div>
+        </div>
+
+        <!-- ショートカット早見表 -->
+        <div class="pt-2 border-t border-slate-800 flex flex-col gap-1 text-[10px] text-slate-400">
+          <div class="flex justify-between items-center">
+            <span>役名切替</span>
+            <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-200 font-mono text-[9px]">Alt+R</kbd>
+          </div>
+          <div class="flex justify-between items-center">
+            <span>ブロック移動</span>
+            <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-200 font-mono text-[9px]">Alt+↑/↓</kbd>
+          </div>
+          <div class="flex justify-between items-center">
+            <span>行一覧切替</span>
+            <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-200 font-mono text-[9px]">Alt+V</kbd>
+          </div>
+          <button onclick="openShortcutsModal()" class="mt-1 flex justify-between items-center hover:text-amber-300 transition text-left">
+            <span>全キー一覧</span>
+            <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-200 font-mono text-[9px]">Alt+/</kbd>
+          </button>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- 印刷専用コンテナ（全ページを原寸で描画） -->
+  <div id="printContainer"></div>
+
+  <!-- 隠しJSONファイル入力 -->
+  <input id="jsonFileInput" type="file" accept=".json,application/json" class="hidden" onchange="handleJsonImport(event)">
+
+  <!-- モーダル1：プロジェクト一覧・表示名変更 -->
+  <div id="projectsModal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this)closeModal('projectsModal')">
+    <div class="w-full max-w-lg rounded-xl bg-[#0f172a] border border-slate-700 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+      <div class="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+        <div class="flex items-center gap-2 font-semibold text-sm text-slate-100">
+          <i class="fa-solid fa-folder-open text-amber-400"></i>プロジェクト一覧・表示名
+        </div>
+        <button onclick="closeModal('projectsModal')" class="w-7 h-7 rounded hover:bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <div class="p-4 overflow-y-auto flex flex-col gap-4">
+        <!-- 表示名設定 -->
+        <div class="rounded-lg bg-slate-900/90 border border-slate-800 p-3 flex flex-col gap-2">
+          <label class="text-xs font-semibold text-sky-300">あなたの表示名（同時編集時に相手に表示されます）</label>
+          <div class="flex gap-2">
+            <input id="displayNameInput" type="text" placeholder="例：田中 / 監督" class="flex-1 bg-slate-950 border border-slate-700 focus:border-amber-500 rounded px-2.5 py-1.5 text-xs text-slate-100 outline-none">
+            <button onclick="saveDisplayName()" class="px-3 py-1.5 rounded bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold">表示名変更</button>
+          </div>
+        </div>
+
+        <!-- 新規作成 -->
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold text-slate-300">保存済みの台本</span>
+          <button onclick="createNewProject()" class="px-3 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold flex items-center gap-1">
+            <i class="fa-solid fa-plus text-[10px]"></i>新規台本を作成
+          </button>
+        </div>
+
+        <div id="projectsListContainer" class="flex flex-col gap-2"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- モーダル2：共有・リアルタイム同時編集設定（Firebase） -->
+  <div id="shareModal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this)closeModal('shareModal')">
+    <div class="w-full max-w-lg rounded-xl bg-[#0f172a] border border-slate-700 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div class="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+        <div class="flex items-center gap-2 font-semibold text-sm text-slate-100">
+          <i class="fa-solid fa-share-nodes text-amber-400"></i>共有・メンバー招待
+        </div>
+        <button onclick="closeModal('shareModal')" class="w-7 h-7 rounded hover:bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <div class="p-4 overflow-y-auto flex flex-col gap-4">
+        <!-- 現在の共有モード -->
+        <div class="rounded-lg bg-slate-900 border border-slate-800 p-3 flex flex-col gap-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-slate-200">共有リンクをコピー</span>
+            <span id="shareModeLabel" class="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300">URL埋め込み共有</span>
+          </div>
+          <p id="shareModeHint" class="text-[11px] leading-relaxed text-slate-400">
+            Firebase未接続時はリンクの中に台本データが埋め込まれます。離れた端末でリアルタイム同時編集したい場合は、下のFirebase設定を接続してからコピーしてください。
+          </p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button onclick="copyShareLink('editor')" class="py-2 px-3 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold flex items-center justify-center gap-1.5">
+              <i class="fa-solid fa-pen-to-square"></i>編集可リンクをコピー
+            </button>
+            <button onclick="copyShareLink('viewer')" class="py-2 px-3 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold flex items-center justify-center gap-1.5">
+              <i class="fa-solid fa-eye"></i>閲覧のみリンクをコピー
+            </button>
+          </div>
+        </div>
+
+        <!-- リアルタイム同時編集の設定（任意・Firebase） -->
+        <div class="rounded-lg bg-slate-900/90 border border-slate-800 p-3.5 flex flex-col gap-2.5">
+          <div class="flex items-center gap-2 text-xs font-bold text-amber-300">
+            <i class="fa-solid fa-cloud text-amber-400"></i>リアルタイム同時編集の設定（任意・Firebase）
+          </div>
+          <p class="text-[11px] leading-relaxed text-slate-300">
+            離れた端末同士でリアルタイムに同時編集したい場合のみ、Firebaseプロジェクトの Web設定JSON（apiKey / projectId 等）を貼り付けて保存してください。
+          </p>
+          <textarea id="firebaseConfigInput" rows="4" placeholder="{&quot;apiKey&quot;:&quot;...&quot;,&quot;authDomain&quot;:&quot;...&quot;,&quot;projectId&quot;:&quot;...&quot;}" class="w-full bg-slate-950 border border-slate-700 focus:border-amber-500 rounded-md p-2.5 text-[11px] font-mono text-slate-100 outline-none resize-y"></textarea>
+          <div class="flex items-center justify-end gap-2">
+            <button onclick="disconnectFirebase()" class="px-3 py-1.5 rounded bg-slate-700 hover:bg-slate-600 text-slate-100 text-xs font-medium">解除</button>
+            <button onclick="saveAndConnectFirebase()" class="px-3.5 py-1.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold">保存して接続</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- モーダル3：ショートカット一覧 -->
+  <div id="shortcutsModal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this)closeModal('shortcutsModal')">
+    <div class="w-full max-w-md rounded-xl bg-[#0f172a] border border-slate-700 shadow-2xl overflow-hidden">
+      <div class="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+        <div class="flex items-center gap-2 font-semibold text-sm text-slate-100">
+          <i class="fa-solid fa-keyboard text-amber-400"></i>キーボードショートカット一覧
+        </div>
+        <button onclick="closeModal('shortcutsModal')" class="w-7 h-7 rounded hover:bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div class="p-4 flex flex-col gap-2 text-xs">
+        <div class="flex justify-between py-1 border-b border-slate-800/80"><span>柱（場面名）を追加</span><kbd class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono text-[10px]">Alt + 1</kbd></div>
+        <div class="flex justify-between py-1 border-b border-slate-800/80"><span>ト書きを追加</span><kbd class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono text-[10px]">Alt + 2</kbd></div>
+        <div class="flex justify-between py-1 border-b border-slate-800/80"><span>役名：セリフを追加</span><kbd class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono text-[10px]">Alt + 3 / Alt + S</kbd></div>
+        <div class="flex justify-between py-1 border-b border-slate-800/80"><span>メモを追加</span><kbd class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono text-[10px]">Alt + 4</kbd></div>
+        <div class="flex justify-between py-1 border-b border-slate-800/80"><span>次の「役名：セリフ」行を追加</span><kbd class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono text-[10px]">Ctrl + Enter</kbd></div>
+        <div class="flex justify-between py-1 border-b border-slate-800/80"><span>役名欄からセリフ本文へ移動</span><kbd class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono text-[10px]">Enter</kbd></div>
+        <div class="flex justify-between py-1 border-b border-slate-800/80"><span>登録済みの役名を順に切替</span><kbd class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono text-[10px]">Alt + R</kbd></div>
+        <div class="flex justify-between py-1 border-b border-slate-800/80"><span>選択ブロックを上下に移動</span><kbd class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono text-[10px]">Alt + ↑ / ↓</kbd></div>
+        <div class="flex justify-between py-1 border-b border-slate-800/80"><span>新しい本編ページを追加</span><kbd class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono text-[10px]">Alt + N</kbd></div>
+        <div class="flex justify-between py-1 border-b border-slate-800/80"><span>縦書き / 行一覧を切替</span><kbd class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono text-[10px]">Alt + V</kbd></div>
+        <div class="flex justify-between py-1 border-b border-slate-800/80"><span>元に戻す / やり直し</span><kbd class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono text-[10px]">Ctrl + Z / Y</kbd></div>
+        <div class="flex justify-between py-1"><span>この一覧を表示</span><kbd class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono text-[10px]">Alt + /</kbd></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- モーダル4：汎用確認ダイアログ（alert/confirm代替） -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-[60] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this)resolveConfirm(false)">
+    <div class="w-full max-w-sm rounded-xl bg-[#0f172a] border border-slate-700 shadow-2xl p-4 flex flex-col gap-3">
+      <h3 id="confirmTitle" class="text-sm font-bold text-slate-100">確認</h3>
+      <p id="confirmMessage" class="text-xs leading-relaxed text-slate-300"></p>
+      <div class="flex justify-end gap-2 pt-1">
+        <button onclick="resolveConfirm(false)" class="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">キャンセル</button>
+        <button id="confirmOkBtn" onclick="resolveConfirm(true)" class="px-3.5 py-1.5 rounded bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white">実行する</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- トースト通知エリア -->
+  <div id="toastContainer" class="fixed bottom-12 right-4 z-[70] flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    /* ============================================================
+       定数・ストレージキー定義
+       ============================================================ */
+    const STORAGE_KEYS = {
+      PROJECTS: 'daihon_maker_projects_v1',
+      ACTIVE_ID: 'daihon_maker_active_id_v1',
+      DISPLAY_NAME: 'daihon_maker_display_name_v1',
+      FIREBASE_CFG: 'daihon_maker_firebase_cfg_v1'
+    };
+
+    const PAPER_PRINT_SIZES = {
+      'size-a4-landscape': 'A4 landscape',
+      'size-a4-portrait': 'A4 portrait',
+      'size-b5-landscape': 'B5 landscape',
+      'size-b5-portrait': 'B5 portrait',
+      'size-16-9': '1024px 576px'
+    };
+
+    const MAX_HISTORY = 40;
+    const FIREBASE_SDK_VERSION = '11.0.2';
+
+    /* ============================================================
+       アプリ状態変数
+       ============================================================ */
+    let projects = {};
+    let activeProjectId = 'proj_default';
+    let state = null;
+    let currentSlideIndex = 0;
+    let viewMode = 'slide';        // 'slide' | 'list'
+    let paperFitMode = 'fit';      // 'fit'（画面に全体フィット） | 'actual'（等倍100%）
     let userDisplayName = '編集者';
     let isViewer = false;
-// ... existing code ...
-    /* 縦書き折り返し幅の安全同期（ブラウザ間の重なり防止） */
+    let focusedBlockId = null;
+    let focusedField = null;
+    let undoStack = [];
+    let redoStack = [];
+    let confirmCallback = null;
+
+    // リアルタイム同期（Firebase）関連
+    const clientId = 'cli_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+    let firebaseApp = null;
+    let firebaseAuth = null;
+    let firebaseDb = null;
+    let firebaseFns = null;
+    let firebaseConfigSaved = null;
+    let firebaseConnected = false;
+    let roomUnsubscribe = null;
+    let syncDebounceTimer = null;
+    let isApplyingRemote = false;
+
+    /* ============================================================
+       基本ユーティリティ
+       ============================================================ */
+    function uid(prefix) {
+      return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+    }
+
+    function deepClone(obj) {
+      try {
+        return JSON.parse(JSON.stringify(obj));
+      } catch (err) {
+        return obj;
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      if (!container) return;
+      const palette = {
+        success: 'bg-emerald-700/95 border-emerald-400/50 text-white',
+        error: 'bg-rose-700/95 border-rose-400/50 text-white',
+        warn: 'bg-amber-600/95 border-amber-300/60 text-slate-950 font-semibold',
+        info: 'bg-slate-800/95 border-slate-600 text-slate-100'
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto px-3.5 py-2 rounded-lg border shadow-xl text-xs transition-all duration-300 ${palette[type] || palette.info}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(6px)';
+        setTimeout(() => el.remove(), 300);
+      }, 3200);
+    }
+
+    function openConfirm(title, message, okLabel, onOk) {
+      const titleEl = document.getElementById('confirmTitle');
+      const msgEl = document.getElementById('confirmMessage');
+      const okBtn = document.getElementById('confirmOkBtn');
+      if (titleEl) titleEl.textContent = title;
+      if (msgEl) msgEl.textContent = message;
+      if (okBtn) okBtn.textContent = okLabel || '実行する';
+      confirmCallback = onOk;
+      document.getElementById('confirmModal')?.classList.remove('hidden');
+    }
+
+    function resolveConfirm(accepted) {
+      document.getElementById('confirmModal')?.classList.add('hidden');
+      const cb = confirmCallback;
+      confirmCallback = null;
+      if (accepted && typeof cb === 'function') cb();
+    }
+
+    function closeModal(id) {
+      document.getElementById(id)?.classList.add('hidden');
+    }
+
+    function utf8ToBase64Url(str) {
+      const bytes = new TextEncoder().encode(str);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) {
+        bin += String.fromCharCode(bytes[i]);
+      }
+      return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+
+    function base64UrlToUtf8(b64url) {
+      let b64 = b64url.replace(/-/g, '+').replace(/_/g, '/');
+      while (b64.length % 4) b64 += '=';
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) {
+        bytes[i] = bin.charCodeAt(i);
+      }
+      return new TextDecoder().decode(bytes);
+    }
+
+    function placeCaretAtEnd(el) {
+      if (!el) return;
+      try {
+        el.focus();
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        range.collapse(false);
+        const sel = window.getSelection();
+        if (sel) {
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }
+      } catch (err) {
+        el.focus();
+      }
+    }
+
+    function cleanEmptyEditable(el) {
+      if (!el) return;
+      const txt = el.textContent || '';
+      if (txt === '' && (el.innerHTML === '<br>' || el.innerHTML.trim() === '')) {
+        el.innerHTML = '';
+      }
+    }
+
+    function readEditableText(el) {
+      if (!el) return '';
+      return (el.innerText || '').replace(/\r\n/g, '\n');
+    }
+
+    /* ============================================================
+       初期データ生成（本編は「柱」＋「役名：セリフ」1行のみ）
+       ============================================================ */
+    function createBlock(type, extra = {}) {
+      return {
+        id: uid('blk'),
+        type,
+        role: extra.role ?? '',
+        text: extra.text ?? ''
+      };
+    }
+
+    function createBlankSlide(type) {
+      if (type === 'cover') {
+        return {
+          id: uid('sld'),
+          type: 'cover',
+          orientation: 'vertical',
+          title: '',
+          subtitle: '',
+          author: '',
+          meta: ''
+        };
+      }
+      if (type === 'toc') {
+        return {
+          id: uid('sld'),
+          type: 'toc',
+          orientation: 'vertical',
+          heading: '目次',
+          note: ''
+        };
+      }
+      if (type === 'cast') {
+        return {
+          id: uid('sld'),
+          type: 'cast',
+          orientation: 'vertical',
+          heading: '出演者',
+          rows: [
+            { id: uid('row'), role: '', actor: '', note: '' },
+            { id: uid('row'), role: '', actor: '', note: '' }
+          ]
+        };
+      }
+      if (type === 'memo') {
+        return {
+          id: uid('sld'),
+          type: 'memo',
+          orientation: 'vertical',
+          heading: 'メモ',
+          text: ''
+        };
+      }
+      // 本編ページ：柱1つ＋役名：セリフ1行のみで開始
+      return {
+        id: uid('sld'),
+        type: 'script',
+        blocks: [
+          createBlock('pillar', { text: '' }),
+          createBlock('serif', { role: '', text: '' })
+        ],
+        cameraNote: ''
+      };
+    }
+
+    function createDefaultState() {
+      return {
+        title: '無題の台本',
+        layoutMode: 'storyboard',    // 'storyboard' | 'stage' | 'scenario'
+        cameraMode: 'vertical',      // 'vertical' | 'horizontal' | 'none'
+        paperTheme: 'theme-light',
+        paperSize: 'size-a4-landscape',
+        scriptScale: 1,
+        extraCharacters: [],
+        updatedAt: Date.now(),
+        slides: [
+          createBlankSlide('cover'),
+          createBlankSlide('cast'),
+          createBlankSlide('script')
+        ]
+      };
+    }
+
+    function normalizeState(raw) {
+      const def = createDefaultState();
+      if (!raw || typeof raw !== 'object') return def;
+      return {
+        title: typeof raw.title === 'string' ? raw.title : def.title,
+        layoutMode: ['storyboard', 'stage', 'scenario'].includes(raw.layoutMode) ? raw.layoutMode : 'storyboard',
+        cameraMode: ['vertical', 'horizontal', 'none'].includes(raw.cameraMode) ? raw.cameraMode : 'vertical',
+        paperTheme: ['theme-light', 'theme-cream', 'theme-dark'].includes(raw.paperTheme) ? raw.paperTheme : 'theme-light',
+        paperSize: Object.prototype.hasOwnProperty.call(PAPER_PRINT_SIZES, raw.paperSize) ? raw.paperSize : 'size-a4-landscape',
+        scriptScale: typeof raw.scriptScale === 'number' && raw.scriptScale >= 0.7 && raw.scriptScale <= 1.4 ? raw.scriptScale : 1,
+        extraCharacters: Array.isArray(raw.extraCharacters) ? raw.extraCharacters.filter(v => typeof v === 'string' && v.trim()) : [],
+        updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : Date.now(),
+        slides: Array.isArray(raw.slides) && raw.slides.length > 0 ? raw.slides.map(sl => {
+          const copy = deepClone(sl);
+          if (!copy.id) copy.id = uid('sld');
+          if (copy.type === 'script') {
+            copy.blocks = Array.isArray(copy.blocks) && copy.blocks.length > 0
+              ? copy.blocks.map(b => ({
+                  id: b.id || uid('blk'),
+                  type: ['pillar', 'togaki', 'serif', 'memo'].includes(b.type) ? b.type : 'serif',
+                  role: typeof b.role === 'string' ? b.role : '',
+                  text: typeof b.text === 'string' ? b.text : ''
+                }))
+              : [createBlock('pillar'), createBlock('serif')];
+            copy.cameraNote = typeof copy.cameraNote === 'string' ? copy.cameraNote : '';
+          } else if (copy.type === 'cast') {
+            copy.orientation = copy.orientation === 'horizontal' ? 'horizontal' : 'vertical';
+            copy.heading = typeof copy.heading === 'string' ? copy.heading : '出演者';
+            copy.rows = Array.isArray(copy.rows) && copy.rows.length > 0
+              ? copy.rows.map(r => ({
+                  id: r.id || uid('row'),
+                  role: typeof r.role === 'string' ? r.role : '',
+                  actor: typeof r.actor === 'string' ? r.actor : '',
+                  note: typeof r.note === 'string' ? r.note : ''
+                }))
+              : [{ id: uid('row'), role: '', actor: '', note: '' }];
+          } else if (copy.type === 'cover') {
+            copy.orientation = copy.orientation === 'horizontal' ? 'horizontal' : 'vertical';
+            copy.title = typeof copy.title === 'string' ? copy.title : '';
+            copy.subtitle = typeof copy.subtitle === 'string' ? copy.subtitle : '';
+            copy.author = typeof copy.author === 'string' ? copy.author : '';
+            copy.meta = typeof copy.meta === 'string' ? copy.meta : '';
+          } else if (copy.type === 'toc') {
+            copy.orientation = copy.orientation === 'horizontal' ? 'horizontal' : 'vertical';
+            copy.heading = typeof copy.heading === 'string' ? copy.heading : '目次';
+            copy.note = typeof copy.note === 'string' ? copy.note : '';
+          } else {
+            copy.type = 'memo';
+            copy.orientation = copy.orientation === 'horizontal' ? 'horizontal' : 'vertical';
+            copy.heading = typeof copy.heading === 'string' ? copy.heading : 'メモ';
+            copy.text = typeof copy.text === 'string' ? copy.text : '';
+          }
+          return copy;
+        }) : def.slides
+      };
+    }
+
+    /* ============================================================
+       ローカル保存・読み込み
+       ============================================================ */
+    function loadAllFromLocal() {
+      try {
+        const dn = localStorage.getItem(STORAGE_KEYS.DISPLAY_NAME);
+        if (dn && dn.trim()) userDisplayName = dn.trim();
+
+        const rawProjects = localStorage.getItem(STORAGE_KEYS.PROJECTS);
+        if (rawProjects) {
+          const parsed = JSON.parse(rawProjects);
+          if (parsed && typeof parsed === 'object') projects = parsed;
+        }
+
+        const savedActive = localStorage.getItem(STORAGE_KEYS.ACTIVE_ID);
+        if (savedActive) activeProjectId = savedActive;
+
+        const savedFb = localStorage.getItem(STORAGE_KEYS.FIREBASE_CFG);
+        if (savedFb) {
+          firebaseConfigSaved = JSON.parse(savedFb);
+        }
+      } catch (err) {
+        console.warn('ローカルデータの読み込みに失敗:', err);
+      }
+
+      if (!projects[activeProjectId]) {
+        const keys = Object.keys(projects);
+        if (keys.length > 0 && !new URLSearchParams(window.location.search).get('room')) {
+          activeProjectId = keys[0];
+        } else {
+          projects[activeProjectId] = createDefaultState();
+        }
+      }
+      state = normalizeState(projects[activeProjectId]);
+    }
+
+    function saveProjectsToLocal() {
+      if (!state) return;
+      state.updatedAt = Date.now();
+      projects[activeProjectId] = deepClone(state);
+      try {
+        localStorage.setItem(STORAGE_KEYS.PROJECTS, JSON.stringify(projects));
+        localStorage.setItem(STORAGE_KEYS.ACTIVE_ID, activeProjectId);
+      } catch (err) {
+        console.warn('ローカル保存に失敗:', err);
+      }
+    }
+
+    function updateSyncBadge(label, color = 'slate') {
+      const textEl = document.getElementById('syncText');
+      const dotEl = document.getElementById('syncDot');
+      if (textEl) textEl.textContent = label;
+      if (dotEl) {
+        const map = {
+          slate: 'bg-slate-400',
+          amber: 'bg-amber-400 animate-pulse',
+          emerald: 'bg-emerald-400',
+          sky: 'bg-sky-400',
+          rose: 'bg-rose-400'
+        };
+        dotEl.className = `w-1.5 h-1.5 rounded-full ${map[color] || map.slate}`;
+      }
+    }
+
+    function scheduleSave(immediate = false) {
+      if (isViewer || isApplyingRemote) return;
+      saveProjectsToLocal();
+
+      if (!firebaseConnected) {
+        updateSyncBadge('ローカル保存', 'slate');
+        return;
+      }
+
+      updateSyncBadge('編集中…', 'amber');
+      if (syncDebounceTimer) clearTimeout(syncDebounceTimer);
+      if (immediate) {
+        pushStateToRoom();
+      } else {
+        syncDebounceTimer = setTimeout(() => {
+          pushStateToRoom();
+        }, 850);
+      }
+    }
+
+    /* ============================================================
+       履歴管理（Undo / Redo）
+       ============================================================ */
+    function pushHistory() {
+      if (!state || isViewer) return;
+      undoStack.push(JSON.stringify(state));
+      if (undoStack.length > MAX_HISTORY) undoStack.shift();
+      redoStack = [];
+      updateUndoRedoButtons();
+    }
+
+    function undo() {
+      if (isViewer || undoStack.length === 0) return;
+      redoStack.push(JSON.stringify(state));
+      state = normalizeState(JSON.parse(undoStack.pop()));
+      currentSlideIndex = Math.max(0, Math.min(currentSlideIndex, state.slides.length - 1));
+      updateUndoRedoButtons();
+      renderAll();
+      scheduleSave();
+      showToast('元に戻しました', 'info');
+    }
+
+    function redo() {
+      if (isViewer || redoStack.length === 0) return;
+      undoStack.push(JSON.stringify(state));
+      state = normalizeState(JSON.parse(redoStack.pop()));
+      currentSlideIndex = Math.max(0, Math.min(currentSlideIndex, state.slides.length - 1));
+      updateUndoRedoButtons();
+      renderAll();
+      scheduleSave();
+      showToast('やり直しました', 'info');
+    }
+
+    function updateUndoRedoButtons() {
+      const u = document.getElementById('undoBtn');
+      const r = document.getElementById('redoBtn');
+      if (u) u.disabled = undoStack.length === 0;
+      if (r) r.disabled = redoStack.length === 0;
+    }
+
+    /* ============================================================
+       登場人物・シーン番号ヘルパー（全表示形式で一貫した採番）
+       ============================================================ */
+    function getAllCharacters() {
+      const set = new Set();
+      (state?.slides || []).forEach(sl => {
+        if (sl.type === 'cast' && Array.isArray(sl.rows)) {
+          sl.rows.forEach(r => {
+            const name = (r.role || '').trim();
+            if (name) set.add(name);
+          });
+        }
+        if (sl.type === 'script' && Array.isArray(sl.blocks)) {
+          sl.blocks.forEach(b => {
+            if (b.type === 'serif') {
+              const name = (b.role || '').trim();
+              if (name) set.add(name);
+            }
+          });
+        }
+      });
+      (state?.extraCharacters || []).forEach(name => {
+        const trimmed = (name || '').trim();
+        if (trimmed) set.add(trimmed);
+      });
+      return Array.from(set);
+    }
+
+    function splitScriptIntoSceneGroups(slide) {
+      const groups = [];
+      let currentGroup = null;
+      (slide.blocks || []).forEach(b => {
+        if (b.type === 'pillar') {
+          currentGroup = { pillar: b, items: [] };
+          groups.push(currentGroup);
+        } else {
+          if (!currentGroup) {
+            currentGroup = { pillar: null, items: [] };
+            groups.push(currentGroup);
+          }
+          currentGroup.items.push(b);
+        }
+      });
+      if (groups.length === 0) {
+        groups.push({ pillar: null, items: [] });
+      }
+      return groups;
+    }
+
+    function getSceneNumberOffset(slideIdx) {
+      let count = 0;
+      for (let i = 0; i < slideIdx; i++) {
+        const sl = state.slides[i];
+        if (sl.type === 'script') {
+          count += splitScriptIntoSceneGroups(sl).length;
+        }
+      }
+      return count;
+    }
+
+    function collectTocEntries() {
+      const entries = [];
+      let sceneNum = 0;
+      state.slides.forEach((sl, idx) => {
+        if (sl.type !== 'script') return;
+        const groups = splitScriptIntoSceneGroups(sl);
+        groups.forEach(g => {
+          sceneNum += 1;
+          const title = g.pillar
+            ? ((g.pillar.text || '').trim() || '場面名未入力')
+            : '（無題の場面）';
+          entries.push({ sceneNum, title, page: idx + 1, slideIndex: idx });
+        });
+      });
+      return entries;
+    }
+
+    /* ============================================================
+       スライドHTMLビルダー
+       ============================================================ */
+    function buildBlockActionsHtml(blockId, isPrint, isPillar = false) {
+      if (isPrint || isViewer) return '';
+      if (isPillar) {
+        return `<span class="block-actions viewer-hide" contenteditable="false"><button type="button" onclick="addBlockAfter('${blockId}','serif')" title="この場面にセリフ追加"><i class="fa-solid fa-plus"></i></button><button type="button" onclick="deleteBlock('${blockId}')" class="btn-del" title="この柱を削除"><i class="fa-regular fa-trash-can"></i></button></span>`;
+      }
+      return `<span class="block-actions viewer-hide" contenteditable="false"><button type="button" onclick="moveBlock('${blockId}',-1)" title="前へ (Alt+↑)"><i class="fa-solid fa-arrow-right"></i></button><button type="button" onclick="moveBlock('${blockId}',1)" title="後へ (Alt+↓)"><i class="fa-solid fa-arrow-left"></i></button><button type="button" onclick="addBlockAfter('${blockId}','serif')" title="セリフ行を追加"><i class="fa-solid fa-plus"></i></button><button type="button" onclick="deleteBlock('${blockId}')" class="btn-del" title="削除"><i class="fa-regular fa-trash-can"></i></button></span>`;
+    }
+
+    function buildStoryboardHtml(slide, slideIdx, isPrint) {
+      const ce = isPrint || isViewer ? 'false' : 'true';
+      const camMode = state.cameraMode || 'vertical';
+      const startSceneNum = getSceneNumberOffset(slideIdx);
+      const groups = splitScriptIntoSceneGroups(slide);
+
+      const groupsHtml = groups.map((g, gi) => {
+        const sceneNo = startSceneNum + gi + 1;
+        // シーン番号枠(.v-sb-scene-num)を柱列の上端に通常フローで配置し、絶対に隠れないようにする
+        const pillarHtml = g.pillar
+          ? `<div class="v-sb-pillar-col" data-block-id="${g.pillar.id}"><div class="v-sb-scene-num" aria-label="シーン${sceneNo}">${sceneNo}</div><div class="v-sb-pillar-body"><div class="v-sb-pillar-text" contenteditable="${ce}" data-block-id="${g.pillar.id}" data-field="text" data-placeholder="場面名・場所">${escapeHtml(g.pillar.text)}</div>${buildBlockActionsHtml(g.pillar.id, isPrint, true)}</div></div>`
+          : `<div class="v-sb-pillar-col"><div class="v-sb-scene-num" aria-label="シーン${sceneNo}">${sceneNo}</div><div class="v-sb-pillar-body"><div class="v-sb-pillar-text" style="color:var(--paper-placeholder);">場面</div></div></div>`;
+
+        const itemsHtml = g.items.map(b => {
+          if (b.type === 'serif') {
+            // 改行・空白を入れず、空白列の発生を完全に防ぐ
+            return `<div class="v-sb-block v-sb-serif" data-block-id="${b.id}"><span class="v-sb-role-wrap"><span class="v-sb-role" contenteditable="${ce}" data-block-id="${b.id}" data-field="role" data-placeholder="役名">${escapeHtml(b.role)}</span><span class="v-sb-colon">：</span></span><span class="v-sb-serif-text" contenteditable="${ce}" data-block-id="${b.id}" data-field="text" data-placeholder="セリフ">${escapeHtml(b.text)}</span>${buildBlockActionsHtml(b.id, isPrint)}</div>`;
+          }
+          if (b.type === 'togaki') {
+            return `<div class="v-sb-block v-sb-togaki" data-block-id="${b.id}"><span class="v-sb-togaki-text" contenteditable="${ce}" data-block-id="${b.id}" data-field="text" data-placeholder="ト書き">${escapeHtml(b.text)}</span>${buildBlockActionsHtml(b.id, isPrint)}</div>`;
+          }
+          return `<div class="v-sb-block v-sb-memo" data-block-id="${b.id}"><span class="v-sb-memo-text" contenteditable="${ce}" data-block-id="${b.id}" data-field="text" data-placeholder="メモ">${escapeHtml(b.text)}</span>${buildBlockActionsHtml(b.id, isPrint)}</div>`;
+        }).join('');
+
+        return `<div class="v-sb-scene-group">${pillarHtml}<div class="v-sb-script-col"><div class="v-sb-script-head"></div><div class="v-sb-script-area">${itemsHtml}</div></div></div>`;
+      }).join('');
+
+      const cameraPlaceholder = camMode === 'horizontal'
+        ? 'カメラワーク・照明・音響・小道具メモなど'
+        : 'カメラ・音・照明など';
+
+      return `<div class="v-sb-outer cam-${camMode}"><div class="v-sb-scenes-row">${groupsHtml}<div class="v-sb-filler-col"><div class="v-sb-filler-head"></div><div class="v-sb-filler-body" data-drop-zone="script"></div></div></div><div class="v-sb-camera-row"><div class="v-sb-camera-label">撮影方法</div><div class="v-sb-camera-text" contenteditable="${ce}" data-slide-field="cameraNote" data-placeholder="${cameraPlaceholder}">${escapeHtml(slide.cameraNote || '')}</div></div></div>`;
+    }
+
+    function buildLinearScriptHtml(slide, slideIdx, isPrint) {
+      const ce = isPrint || isViewer ? 'false' : 'true';
+      const isScenario = state.layoutMode === 'scenario';
+      const formatLabel = isScenario ? 'シナリオ' : '舞台台本';
+      let sceneNo = getSceneNumberOffset(slideIdx);
+
+      // 先頭が柱でない場合も最初のシーン番号を1つ進めて採番する
+      const hasLeadingNonPillar = slide.blocks && slide.blocks.length > 0 && slide.blocks[0].type !== 'pillar';
+      const leadingNumHtml = hasLeadingNonPillar
+        ? `<div class="v-block v-pillar"><span class="v-pillar-num" contenteditable="false">${++sceneNo}</span></div>`
+        : '';
+
+      const blocksHtml = (slide.blocks || []).map(b => {
+        if (b.type === 'pillar') {
+          sceneNo += 1;
+          const prefix = isScenario ? '○' : '';
+          return `<div class="v-block v-pillar" data-block-id="${b.id}"><span class="v-pillar-num" contenteditable="false">${sceneNo}</span><span class="v-pillar-text" contenteditable="${ce}" data-block-id="${b.id}" data-field="text" data-placeholder="${prefix}場面名・場所">${escapeHtml(b.text)}</span>${buildBlockActionsHtml(b.id, isPrint)}</div>`;
+        }
+        if (b.type === 'serif') {
+          const openQ = isScenario ? '「' : '：';
+          const closeQ = isScenario ? '」' : '';
+          return `<div class="v-block v-serif" data-block-id="${b.id}"><span class="v-serif-role" contenteditable="${ce}" data-block-id="${b.id}" data-field="role" data-placeholder="役名">${escapeHtml(b.role)}</span><span class="v-sb-colon">${openQ}</span><span class="v-serif-text" contenteditable="${ce}" data-block-id="${b.id}" data-field="text" data-placeholder="セリフ">${escapeHtml(b.text)}</span>${closeQ ? `<span class="v-sb-colon">${closeQ}</span>` : ''}${buildBlockActionsHtml(b.id, isPrint)}</div>`;
+        }
+        if (b.type === 'togaki') {
+          return `<div class="v-block v-togaki" data-block-id="${b.id}"><span class="v-togaki-text" contenteditable="${ce}" data-block-id="${b.id}" data-field="text" data-placeholder="ト書き">${escapeHtml(b.text)}</span>${buildBlockActionsHtml(b.id, isPrint)}</div>`;
+        }
+        return `<div class="v-block v-memo" data-block-id="${b.id}"><span class="v-memo-text" contenteditable="${ce}" data-block-id="${b.id}" data-field="text" data-placeholder="メモ">${escapeHtml(b.text)}</span>${buildBlockActionsHtml(b.id, isPrint)}</div>`;
+      }).join('');
+
+      return `<div class="linear-script-outer"><div class="linear-script-header"><span>${escapeHtml(state.title || '無題の台本')}（${formatLabel}）</span><span>P.${slideIdx + 1}</span></div><div class="script-vertical-flow" data-drop-zone="script">${leadingNumHtml}${blocksHtml}</div></div>`;
+    }
+
+    function buildCoverHtml(slide, isPrint) {
+      const ce = isPrint || isViewer ? 'false' : 'true';
+      const isHoriz = slide.orientation === 'horizontal';
+      const bodyClass = isHoriz ? 'cover-horizontal-body' : 'cover-vertical-body';
+      return `
+        <div class="cover-outer">
+          <div class="cover-frame">
+            <div class="${bodyClass}">
+              <div class="cover-subtitle" contenteditable="${ce}" data-slide-field="subtitle" data-placeholder="副題・公演名など">${escapeHtml(slide.subtitle || '')}</div>
+              <div class="cover-title" contenteditable="${ce}" data-slide-field="title" data-placeholder="${escapeHtml(state.title || '台本タイトル')}">${escapeHtml(slide.title || '')}</div>
+              <div class="cover-meta" contenteditable="${ce}" data-slide-field="author" data-placeholder="作・脚本／団体名">${escapeHtml(slide.author || '')}</div>
+              <div class="cover-meta" style="font-size:calc(12.5px * var(--script-scale,1));color:var(--paper-muted);" contenteditable="${ce}" data-slide-field="meta" data-placeholder="日付・版・備考など">${escapeHtml(slide.meta || '')}</div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function buildCastHtml(slide, isPrint) {
+      const ce = isPrint || isViewer ? 'false' : 'true';
+      const isHoriz = slide.orientation === 'horizontal';
+      const rows = Array.isArray(slide.rows) ? slide.rows : [];
+
+      if (isHoriz) {
+        const trs = rows.map(r => `
+          <tr>
+            <td style="width:28%;font-weight:600;" contenteditable="${ce}" data-cast-id="${r.id}" data-cast-field="role" data-placeholder="役名">${escapeHtml(r.role)}</td>
+            <td style="width:28%;" contenteditable="${ce}" data-cast-id="${r.id}" data-cast-field="actor" data-placeholder="出演者名">${escapeHtml(r.actor)}</td>
+            <td style="color:var(--paper-muted);" contenteditable="${ce}" data-cast-id="${r.id}" data-cast-field="note" data-placeholder="備考・衣装・小道具">${escapeHtml(r.note)}</td>
+            ${isPrint || isViewer ? '' : `<td class="viewer-hide" style="width:36px;text-align:center;border-left:none;"><button type="button" onclick="deleteCastRow('${r.id}')" class="text-rose-500 hover:text-rose-400 text-xs" title="行を削除"><i class="fa-regular fa-trash-can"></i></button></td>`}
+          </tr>
+        `).join('');
+
+        return `
+          <div class="cast-outer" style="gap:14px;">
+            <div style="font-size:calc(22px * var(--script-scale,1));font-weight:600;letter-spacing:0.25em;border-bottom:1px solid var(--paper-border);padding-bottom:8px;" contenteditable="${ce}" data-slide-field="heading" data-placeholder="出演者">${escapeHtml(slide.heading || '出演者')}</div>
+            <div style="flex:1 1 0;overflow:auto;">
+              <table class="cast-h-table">
+                <thead>
+                  <tr>
+                    <th>役名</th>
+                    <th>出演者</th>
+                    <th>備考</th>
+                    ${isPrint || isViewer ? '' : '<th class="viewer-hide" style="width:36px;"></th>'}
+                  </tr>
+                </thead>
+                <tbody>${trs}</tbody>
+              </table>
+              ${isPrint || isViewer ? '' : `<button type="button" onclick="addCastRow()" class="cast-h-add-row viewer-hide mt-2 px-3 py-1.5 rounded border border-dashed text-xs" style="border-color:var(--paper-soft-border);color:var(--paper-muted);">＋ 役を追加</button>`}
+            </div>
+          </div>
+        `;
+      }
+
+      // 縦書き出演者表（細い実線のみ、右から左へ並び、左端に「＋」）
+      const colsHtml = rows.map(r => `
+        <div class="cast-v-col">
+          ${isPrint || isViewer ? '' : `<button type="button" class="cast-v-del-btn viewer-hide" onclick="deleteCastRow('${r.id}')" title="この役を削除"><i class="fa-solid fa-xmark"></i></button>`}
+          <div class="cast-v-cell cell-role" contenteditable="${ce}" data-cast-id="${r.id}" data-cast-field="role" data-placeholder="役名">${escapeHtml(r.role)}</div>
+          <div class="cast-v-cell cell-actor" contenteditable="${ce}" data-cast-id="${r.id}" data-cast-field="actor" data-placeholder="出演者">${escapeHtml(r.actor)}</div>
+          <div class="cast-v-cell cell-note" contenteditable="${ce}" data-cast-id="${r.id}" data-cast-field="note" data-placeholder="備考">${escapeHtml(r.note)}</div>
+        </div>
+      `).join('');
+
+      return `
+        <div class="cast-outer">
+          <div class="cast-vertical-outer">
+            <div class="cast-v-heading" contenteditable="${ce}" data-slide-field="heading" data-placeholder="出演者">${escapeHtml(slide.heading || '出演者')}</div>
+            ${colsHtml}
+            ${isPrint || isViewer ? '' : `<button type="button" class="cast-v-add-col viewer-hide" onclick="addCastRow()" title="役を追加"><i class="fa-solid fa-plus"></i></button>`}
+          </div>
+        </div>
+      `;
+    }
+
+    function buildTocHtml(slide, isPrint) {
+      const ce = isPrint || isViewer ? 'false' : 'true';
+      const isHoriz = slide.orientation === 'horizontal';
+      const entries = collectTocEntries();
+
+      if (isHoriz) {
+        const listHtml = entries.length > 0
+          ? entries.map(e => `
+              <div class="flex items-baseline gap-3 py-1.5 border-b border-dashed" style="border-color:var(--paper-soft-border);cursor:${isPrint ? 'default' : 'pointer'};" ${isPrint ? '' : `onclick="selectSlide(${e.slideIndex})"`}>
+                <span style="font-family:var(--font-sans);font-size:12px;color:var(--paper-muted);min-width:44px;">第${e.sceneNum}場</span>
+                <span style="flex:1;font-size:calc(15px * var(--script-scale,1));">${escapeHtml(e.title)}</span>
+                <span style="font-family:var(--font-sans);font-size:12px;color:var(--paper-muted);">P.${e.page}</span>
+              </div>
+            `).join('')
+          : `<p style="font-size:13px;color:var(--paper-muted);">本編ページの柱（場面名）がここに自動表示されます。</p>`;
+
+        return `
+          <div class="toc-outer" style="gap:16px;">
+            <div style="font-size:calc(24px * var(--script-scale,1));font-weight:600;letter-spacing:0.3em;border-bottom:1.5px solid var(--paper-border);padding-bottom:8px;" contenteditable="${ce}" data-slide-field="heading" data-placeholder="目次">${escapeHtml(slide.heading || '目次')}</div>
+            <div style="flex:1 1 0;overflow:auto;">${listHtml}</div>
+            <div style="font-size:12px;color:var(--paper-muted);white-space:pre-wrap;" contenteditable="${ce}" data-slide-field="note" data-placeholder="補足メモ（任意）">${escapeHtml(slide.note || '')}</div>
+          </div>
+        `;
+      }
+
+      const vList = entries.length > 0
+        ? entries.map(e => `
+            <div style="display:inline-flex;align-items:center;gap:12px;margin-left:18px;padding-left:10px;border-left:1px dashed var(--paper-soft-border);cursor:${isPrint ? 'default' : 'pointer'};" ${isPrint ? '' : `onclick="selectSlide(${e.slideIndex})"`}>
+              <span style="font-size:12px;color:var(--paper-muted);">${e.sceneNum}</span>
+              <span style="font-size:calc(15px * var(--script-scale,1));">${escapeHtml(e.title)}</span>
+              <span style="font-size:11px;color:var(--paper-muted);margin-top:auto;">P.${e.page}</span>
+            </div>
+          `).join('')
+        : `<span style="color:var(--paper-muted);font-size:13px;">本編ページの柱が自動表示されます。</span>`;
+
+      return `
+        <div class="toc-outer">
+          <div class="toc-vertical-wrap">
+            <div style="font-size:calc(24px * var(--script-scale,1));font-weight:700;letter-spacing:0.35em;margin-left:28px;border-left:1.5px solid var(--paper-border);padding-left:14px;" contenteditable="${ce}" data-slide-field="heading" data-placeholder="目次">${escapeHtml(slide.heading || '目次')}</div>
+            ${vList}
+            <div style="font-size:12px;color:var(--paper-muted);margin-left:20px;white-space:pre-wrap;" contenteditable="${ce}" data-slide-field="note" data-placeholder="補足メモ">${escapeHtml(slide.note || '')}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    function buildMemoHtml(slide, isPrint) {
+      const ce = isPrint || isViewer ? 'false' : 'true';
+      const isHoriz = slide.orientation === 'horizontal';
+
+      if (isHoriz) {
+        return `
+          <div class="memo-outer" style="gap:14px;">
+            <div style="font-size:calc(20px * var(--script-scale,1));font-weight:600;letter-spacing:0.2em;border-bottom:1px solid var(--paper-border);padding-bottom:8px;" contenteditable="${ce}" data-slide-field="heading" data-placeholder="メモ">${escapeHtml(slide.heading || 'メモ')}</div>
+            <div style="flex:1 1 0;font-size:calc(14.5px * var(--script-scale,1));line-height:1.7;white-space:pre-wrap;overflow:auto;" contenteditable="${ce}" data-slide-field="text" data-placeholder="演出ノート・持ち物・連絡事項など">${escapeHtml(slide.text || '')}</div>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="memo-outer">
+          <div class="memo-vertical-wrap" style="display:flex;flex-direction:column;gap:20px;">
+            <div style="font-size:calc(20px * var(--script-scale,1));font-weight:600;letter-spacing:0.25em;border-left:1px solid var(--paper-border);padding-left:12px;" contenteditable="${ce}" data-slide-field="heading" data-placeholder="メモ">${escapeHtml(slide.heading || 'メモ')}</div>
+            <div style="flex:1 1 0;font-size:calc(14.5px * var(--script-scale,1));line-height:1.5;white-space:pre-wrap;min-height:100%;" contenteditable="${ce}" data-slide-field="text" data-placeholder="演出ノート・持ち物・連絡事項など">${escapeHtml(slide.text || '')}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    function buildSlideInnerHtml(slide, slideIdx, isPrint = false) {
+      let inner = '';
+      if (slide.type === 'cover') inner = buildCoverHtml(slide, isPrint);
+      else if (slide.type === 'cast') inner = buildCastHtml(slide, isPrint);
+      else if (slide.type === 'toc') inner = buildTocHtml(slide, isPrint);
+      else if (slide.type === 'memo') inner = buildMemoHtml(slide, isPrint);
+      else if (state.layoutMode === 'storyboard') inner = buildStoryboardHtml(slide, slideIdx, isPrint);
+      else inner = buildLinearScriptHtml(slide, slideIdx, isPrint);
+      return `<div class="slide-paper-inner">${inner}</div>`;
+    }
+
+    /* ============================================================
+       幅同期 & 用紙自動フィット計算
+       ============================================================ */
     function syncStoryboardWidths(rootEl) {
       if (!rootEl) return;
+      // 柱列の幅を本文幅に同期（上のシーン番号枠も同じ幅に揃う）
+      rootEl.querySelectorAll('.v-sb-pillar-col').forEach(pCol => {
+        const pText = pCol.querySelector('.v-sb-pillar-text');
+        if (!pText) return;
+        pCol.style.width = 'auto';
+        const needed = Math.max(34, Math.ceil(pText.scrollWidth) + 2);
+        pCol.style.width = `${needed}px`;
+      });
+      // 各シーンのセリフ列幅を本文幅に同期（ホバー操作バーの幅を計測に含めない）
       rootEl.querySelectorAll('.v-sb-script-col').forEach(col => {
-        if (col.closest('.v-sb-filler-col')) return;
         const area = col.querySelector('.v-sb-script-area');
         if (!area) return;
+        const hiddenActions = [];
+        area.querySelectorAll('.block-actions').forEach(act => {
+          hiddenActions.push([act, act.style.display]);
+          act.style.display = 'none';
+        });
         area.style.width = 'auto';
         col.style.width = 'auto';
-        const needed = Math.max(88, area.scrollWidth + 2);
+        const needed = Math.max(88, Math.ceil(area.scrollWidth) + 2);
         col.style.width = `${needed}px`;
+        hiddenActions.forEach(([act, prevDisplay]) => {
+          act.style.display = prevDisplay;
+        });
       });
     }
 
-    /* 用紙全体を中央キャンバスに収める自動フィット計算（印刷サイズには影響なし） */
     function fitPaperToStage() {
       const stage = document.getElementById('slideStage');
       const wrapper = document.getElementById('slideFitWrapper');
@@ -174,21 +2176,1414 @@
       fitPaperToStage();
     }
 
+    function updateDynamicPrintStyle() {
+      const styleEl = document.getElementById('dynamicPageStyle');
+      if (!styleEl || !state) return;
+      const pageVal = PAPER_PRINT_SIZES[state.paperSize] || 'A4 landscape';
+      styleEl.textContent = `@page { size: ${pageVal}; margin: 0; }`;
+    }
+
     /* ============================================================
        描画パイプライン
        ============================================================ */
     function renderAll() {
-// ... existing code ...
-      paper.className = `slide-paper ${state.paperTheme} ${state.paperSize}`;
-      paper.innerHTML = buildSlideInnerHtml(slide, currentSlideIndex, false);
-      bindEditableHandlers(paper);
-      requestAnimationFrame(() => {
-        syncStoryboardWidths(paper);
-        fitPaperToStage();
+      if (!state) return;
+      document.documentElement.style.setProperty('--script-scale', String(state.scriptScale || 1));
+      updateDynamicPrintStyle();
+
+      // ヘッダー同期
+      const titleInput = document.getElementById('projectTitleInput');
+      const viewerTitle = document.getElementById('viewerProjectTitle');
+      if (titleInput && document.activeElement !== titleInput) titleInput.value = state.title || '無題の台本';
+      if (viewerTitle) viewerTitle.textContent = state.title || '無題の台本';
+
+      const layoutSel = document.getElementById('layoutModeSelect');
+      if (layoutSel) layoutSel.value = state.layoutMode;
+
+      const camSel = document.getElementById('cameraModeSelect');
+      if (camSel) {
+        camSel.value = state.cameraMode;
+        camSel.classList.toggle('hidden', state.layoutMode !== 'storyboard');
+      }
+
+      const sizeSel = document.getElementById('paperSizeSelect');
+      if (sizeSel) sizeSel.value = state.paperSize;
+
+      const themeSel = document.getElementById('paperThemeSelect');
+      if (themeSel) themeSel.value = state.paperTheme;
+
+      const slider = document.getElementById('scaleSlider');
+      const scaleLbl = document.getElementById('scaleLabel');
+      if (slider) slider.value = String(state.scriptScale || 1);
+      if (scaleLbl) scaleLbl.textContent = `${Math.round((state.scriptScale || 1) * 100)}%`;
+
+      // ページ数・範囲ガード
+      if (currentSlideIndex >= state.slides.length) currentSlideIndex = state.slides.length - 1;
+      if (currentSlideIndex < 0) currentSlideIndex = 0;
+
+      const slide = state.slides[currentSlideIndex];
+
+      // 縦書き / 横書き 切替ボタン（表紙・目次・出演者・メモ用）
+      const oriBtn = document.getElementById('slideOrientationBtn');
+      const oriLbl = document.getElementById('slideOrientationLabel');
+      if (oriBtn && oriLbl) {
+        if (slide.type === 'script') {
+          oriBtn.classList.add('hidden');
+        } else {
+          oriBtn.classList.remove('hidden');
+          oriLbl.textContent = slide.orientation === 'horizontal' ? '横書き' : '縦書き';
+        }
+      }
+
+      // 左カラム・右カラム
+      renderSlideList();
+      renderRightPanel(slide);
+      renderCharacterChips();
+      updateUndoRedoButtons();
+
+      // 表示モード切替
+      const slideStage = document.getElementById('slideStage');
+      const listStage = document.getElementById('listEditorStage');
+      const vmIcon = document.getElementById('viewModeIcon');
+      const vmLbl = document.getElementById('viewModeLabel');
+
+      if (viewMode === 'list') {
+        slideStage?.classList.add('hidden');
+        listStage?.classList.remove('hidden');
+        if (vmIcon) vmIcon.className = 'fa-solid fa-scroll text-[11px]';
+        if (vmLbl) vmLbl.textContent = '縦書き';
+        renderListEditor(slide);
+      } else {
+        listStage?.classList.add('hidden');
+        slideStage?.classList.remove('hidden');
+        if (vmIcon) vmIcon.className = 'fa-solid fa-list text-[11px]';
+        if (vmLbl) vmLbl.textContent = '行一覧';
+
+        const paper = document.getElementById('activeSlidePaper');
+        if (paper) {
+          paper.className = `slide-paper ${state.paperTheme} ${state.paperSize}`;
+          paper.innerHTML = buildSlideInnerHtml(slide, currentSlideIndex, false);
+          bindEditableHandlers(paper);
+          requestAnimationFrame(() => {
+            syncStoryboardWidths(paper);
+            fitPaperToStage();
+          });
+        }
+      }
+
+      const indicator = document.getElementById('pageIndicator');
+      if (indicator) indicator.textContent = `${currentSlideIndex + 1} / ${state.slides.length}`;
+    }
+
+    function getSlideMeta(slide, idx) {
+      if (slide.type === 'cover') {
+        return {
+          badge: '表紙',
+          badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
+          summary: (slide.title || state.title || '無題の台本').trim()
+        };
+      }
+      if (slide.type === 'toc') {
+        return {
+          badge: '目次',
+          badgeClass: 'bg-purple-500/20 text-purple-300 border-purple-500/30',
+          summary: slide.heading || '目次'
+        };
+      }
+      if (slide.type === 'cast') {
+        const count = (slide.rows || []).length;
+        return {
+          badge: '出演者',
+          badgeClass: 'bg-sky-500/20 text-sky-300 border-sky-500/30',
+          summary: `役 ${count}名`
+        };
+      }
+      if (slide.type === 'memo') {
+        return {
+          badge: 'メモ',
+          badgeClass: 'bg-slate-500/25 text-slate-300 border-slate-500/35',
+          summary: (slide.heading || slide.text || 'メモ').slice(0, 14)
+        };
+      }
+      const firstPillar = (slide.blocks || []).find(b => b.type === 'pillar' && b.text.trim());
+      return {
+        badge: '本編',
+        badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
+        summary: firstPillar ? firstPillar.text.trim().slice(0, 14) : `本編 ${idx + 1}`
+      };
+    }
+
+    function renderSlideList() {
+      const container = document.getElementById('slideListContainer');
+      const countBadge = document.getElementById('pageCountBadge');
+      if (countBadge) countBadge.textContent = `${state.slides.length}頁`;
+      if (!container) return;
+
+      container.innerHTML = state.slides.map((sl, idx) => {
+        const meta = getSlideMeta(sl, idx);
+        const active = idx === currentSlideIndex;
+        return `
+          <button
+            type="button"
+            onclick="selectSlide(${idx})"
+            class="w-full text-left p-2 rounded-lg border transition ${active ? 'bg-slate-800/90 border-amber-500/70 shadow-inner' : 'bg-slate-900/60 border-slate-800 hover:border-slate-600'}"
+          >
+            <div class="flex items-center justify-between mb-1">
+              <span class="px-1.5 py-0.5 rounded text-[9px] font-semibold border ${meta.badgeClass}">${meta.badge}</span>
+            </div>
+            <div class="text-[11px] font-medium text-slate-200 truncate">${idx + 1}. ${escapeHtml(meta.summary)}</div>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function renderRightPanel(slide) {
+      const panel = document.getElementById('rightContextPanel');
+      if (!panel) return;
+
+      if (slide.type === 'script') {
+        panel.innerHTML = `
+          <div class="flex items-center gap-1.5 text-[11px] font-semibold text-amber-300 mb-0.5">
+            <i class="fa-solid fa-bolt text-[10px]"></i>クイック追加
+          </div>
+          <button onclick="addScriptBlock('pillar')" class="w-full px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-amber-500/30 text-left text-[11px] text-amber-200 flex items-center justify-between transition">
+            <span><i class="fa-regular fa-square text-amber-400 mr-1.5"></i>柱 (場面)</span>
+            <kbd class="text-[9px] text-slate-400">Alt+1</kbd>
+          </button>
+          <button onclick="addScriptBlock('togaki')" class="w-full px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-left text-[11px] text-sky-200 flex items-center justify-between transition">
+            <span><i class="fa-solid fa-align-left text-sky-400 mr-1.5"></i>ト書き</span>
+            <kbd class="text-[9px] text-slate-400">Alt+2</kbd>
+          </button>
+          <button onclick="addScriptBlock('serif')" class="w-full px-2.5 py-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/60 text-left text-[11px] font-semibold text-amber-200 flex items-center justify-between transition">
+            <span><i class="fa-regular fa-comment-dots text-amber-400 mr-1.5"></i>役名：セリフ</span>
+            <kbd class="text-[9px] text-amber-300/80">Alt+3</kbd>
+          </button>
+          <button onclick="addScriptBlock('memo')" class="w-full px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-left text-[11px] text-emerald-200 flex items-center justify-between transition">
+            <span><i class="fa-regular fa-note-sticky text-emerald-400 mr-1.5"></i>メモ</span>
+            <kbd class="text-[9px] text-slate-400">Alt+4</kbd>
+          </button>
+          <button onclick="addSmartNextBlock()" class="mt-1 w-full px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-left text-[11px] text-slate-200 flex items-center justify-between transition">
+            <span>次の行を追加</span>
+            <kbd class="text-[9px] text-slate-400 font-mono">Ctrl+Enter</kbd>
+          </button>
+        `;
+      } else if (slide.type === 'cover') {
+        panel.innerHTML = `
+          <div class="flex items-center gap-1.5 text-[11px] font-semibold text-amber-300 mb-1">
+            <i class="fa-solid fa-book-open text-[10px]"></i>表紙の編集
+          </div>
+          <button onclick="toggleCurrentSlideOrientation()" class="w-full px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-amber-500/40 text-xs text-amber-200 mb-1">
+            向き切替（今: ${slide.orientation === 'horizontal' ? '横書き' : '縦書き'}）
+          </button>
+          <label class="text-[10px] text-slate-400">タイトル</label>
+          <input type="text" value="${escapeHtml(slide.title)}" oninput="updateSlideField('title',this.value)" placeholder="${escapeHtml(state.title)}" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[11px] text-slate-100 outline-none focus:border-amber-500" />
+          <label class="text-[10px] text-slate-400 mt-1">副題</label>
+          <input type="text" value="${escapeHtml(slide.subtitle)}" oninput="updateSlideField('subtitle',this.value)" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[11px] text-slate-100 outline-none focus:border-amber-500" />
+          <label class="text-[10px] text-slate-400 mt-1">脚本・団体名</label>
+          <input type="text" value="${escapeHtml(slide.author)}" oninput="updateSlideField('author',this.value)" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[11px] text-slate-100 outline-none focus:border-amber-500" />
+          <label class="text-[10px] text-slate-400 mt-1">日付・版</label>
+          <input type="text" value="${escapeHtml(slide.meta)}" oninput="updateSlideField('meta',this.value)" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[11px] text-slate-100 outline-none focus:border-amber-500" />
+        `;
+      } else if (slide.type === 'cast') {
+        panel.innerHTML = `
+          <div class="flex items-center gap-1.5 text-[11px] font-semibold text-sky-300 mb-1">
+            <i class="fa-solid fa-masks-theater text-[10px]"></i>出演者の編集
+          </div>
+          <button onclick="addCastRow()" class="w-full px-2.5 py-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/50 text-xs font-semibold text-sky-200">
+            ＋ 役を追加
+          </button>
+          <button onclick="toggleCurrentSlideOrientation()" class="w-full px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200">
+            向き切替（今: ${slide.orientation === 'horizontal' ? '横書き' : '縦書き'}）
+          </button>
+        `;
+      } else {
+        panel.innerHTML = `
+          <div class="flex items-center gap-1.5 text-[11px] font-semibold text-slate-200 mb-1">
+            <i class="fa-regular fa-file-lines text-[10px]"></i>${slide.type === 'toc' ? '目次ページ' : 'メモページ'}
+          </div>
+          <button onclick="toggleCurrentSlideOrientation()" class="w-full px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200">
+            向き切替（今: ${slide.orientation === 'horizontal' ? '横書き' : '縦書き'}）
+          </button>
+        `;
+      }
+    }
+
+    function renderCharacterChips() {
+      const container = document.getElementById('characterChips');
+      if (!container) return;
+      const chars = getAllCharacters();
+      if (chars.length === 0) {
+        container.innerHTML = `<span class="text-[10px] text-slate-500 italic">まだ登録がありません</span>`;
+        return;
+      }
+      container.innerHTML = chars.map(name => `
+        <button
+          type="button"
+          draggable="true"
+          data-role="${escapeHtml(name)}"
+          ondragstart="event.dataTransfer.setData('text/plain', this.dataset.role || '')"
+          onclick="insertSerifWithRole(this.dataset.role || '')"
+          class="px-2 py-0.5 rounded-full bg-slate-800 hover:bg-amber-500/25 border border-slate-700 hover:border-amber-500/60 text-[10px] text-slate-200 hover:text-amber-200 transition"
+          title="クリックでこの役名のセリフ行を追加"
+        >${escapeHtml(name)}</button>
+      `).join('');
+    }
+
+    /* ============================================================
+       行一覧エディタ（横書き高速入力モード）
+       ============================================================ */
+    function renderListEditor(slide) {
+      const inner = document.getElementById('listEditorInner');
+      if (!inner) return;
+      const dis = isViewer ? 'disabled' : '';
+
+      if (slide.type === 'script') {
+        let sceneNo = getSceneNumberOffset(currentSlideIndex);
+        const blocksHtml = (slide.blocks || []).map((b, idx) => {
+          let sceneChip = '';
+          if (b.type === 'pillar') {
+            sceneNo += 1;
+            sceneChip = `<span class="px-1.5 py-0.5 rounded border border-amber-500/50 bg-slate-950 text-amber-200 text-[10px] font-mono font-semibold">シーン ${sceneNo}</span>`;
+          }
+          const typeBadge = {
+            pillar: '<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-semibold">柱</span>',
+            togaki: '<span class="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 text-[10px] font-semibold">ト書き</span>',
+            serif: '<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-semibold">セリフ</span>',
+            memo: '<span class="px-1.5 py-0.5 rounded bg-slate-700 text-slate-300 text-[10px] font-semibold">メモ</span>'
+          }[b.type];
+
+          return `
+            <div class="rounded-lg bg-slate-900/90 border border-slate-800 p-3 flex flex-col gap-2">
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                  ${typeBadge}
+                  ${sceneChip}
+                  <span class="text-[10px] text-slate-500">#${idx + 1}</span>
+                </div>
+                ${isViewer ? '' : `
+                  <div class="flex items-center gap-1">
+                    <button onclick="moveBlock('${b.id}',-1)" class="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px]" title="上へ"><i class="fa-solid fa-arrow-up"></i></button>
+                    <button onclick="moveBlock('${b.id}',1)" class="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px]" title="下へ"><i class="fa-solid fa-arrow-down"></i></button>
+                    <button onclick="deleteBlock('${b.id}')" class="w-6 h-6 rounded bg-slate-800 hover:bg-rose-900/70 text-rose-300 text-[10px]" title="削除"><i class="fa-regular fa-trash-can"></i></button>
+                  </div>
+                `}
+              </div>
+              <div class="flex flex-col sm:flex-row gap-2">
+                ${b.type === 'serif' ? `
+                  <input ${dis} type="text" data-list-role="${b.id}" value="${escapeHtml(b.role)}" placeholder="役名"
+                    oninput="updateBlockFieldDirect('${b.id}','role',this.value)"
+                    onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();document.querySelector('[data-list-text=\\'${b.id}\\']')?.focus();}"
+                    class="sm:w-32 bg-slate-950 border border-slate-700 focus:border-amber-500 rounded px-2.5 py-1.5 text-xs text-slate-100 outline-none" />
+                ` : ''}
+                <textarea ${dis} rows="${b.type === 'pillar' ? 1 : 2}" data-list-text="${b.id}" placeholder="${b.type === 'pillar' ? '場面名・場所' : b.type === 'serif' ? 'セリフを入力' : b.type === 'togaki' ? 'ト書きを入力' : 'メモを入力'}"
+                  oninput="updateBlockFieldDirect('${b.id}','text',this.value)"
+                  class="flex-1 bg-slate-950 border border-slate-700 focus:border-amber-500 rounded px-2.5 py-1.5 text-xs text-slate-100 outline-none resize-y">${escapeHtml(b.text)}</textarea>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        inner.innerHTML = `
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-bold text-slate-100">行一覧エディタ（P.${currentSlideIndex + 1} 本編）</h2>
+            ${isViewer ? '' : `
+              <div class="flex gap-1.5">
+                <button onclick="addScriptBlock('pillar')" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-amber-300 border border-amber-500/40">＋柱</button>
+                <button onclick="addScriptBlock('togaki')" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-sky-300 border border-slate-700">＋ト書き</button>
+                <button onclick="addScriptBlock('serif')" class="px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-400 text-xs font-semibold text-slate-950">＋セリフ</button>
+              </div>
+            `}
+          </div>
+          ${blocksHtml}
+          <div class="rounded-lg bg-slate-900/90 border border-slate-800 p-3 flex flex-col gap-1.5 mt-2">
+            <label class="text-xs font-semibold text-slate-300">撮影方法欄</label>
+            <textarea ${dis} rows="2" placeholder="カメラ・音・照明など" oninput="updateSlideFieldDirect('cameraNote',this.value)" class="w-full bg-slate-950 border border-slate-700 focus:border-amber-500 rounded px-2.5 py-1.5 text-xs text-slate-100 outline-none">${escapeHtml(slide.cameraNote || '')}</textarea>
+          </div>
+        `;
+      } else if (slide.type === 'cast') {
+        const rowsHtml = (slide.rows || []).map(r => `
+          <div class="rounded-lg bg-slate-900 border border-slate-800 p-3 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+            <input ${dis} type="text" value="${escapeHtml(r.role)}" placeholder="役名" oninput="updateCastFieldDirect('${r.id}','role',this.value)" class="sm:col-span-3 bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-xs text-slate-100 outline-none" />
+            <input ${dis} type="text" value="${escapeHtml(r.actor)}" placeholder="出演者名" oninput="updateCastFieldDirect('${r.id}','actor',this.value)" class="sm:col-span-3 bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-xs text-slate-100 outline-none" />
+            <input ${dis} type="text" value="${escapeHtml(r.note)}" placeholder="備考" oninput="updateCastFieldDirect('${r.id}','note',this.value)" class="sm:col-span-5 bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-xs text-slate-100 outline-none" />
+            ${isViewer ? '' : `<button onclick="deleteCastRow('${r.id}')" class="sm:col-span-1 h-7 rounded bg-slate-800 hover:bg-rose-900/60 text-rose-300 text-xs"><i class="fa-regular fa-trash-can"></i></button>`}
+          </div>
+        `).join('');
+        inner.innerHTML = `
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-bold text-slate-100">出演者一覧エディタ</h2>
+            ${isViewer ? '' : `<button onclick="addCastRow()" class="px-3 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold">＋ 役を追加</button>`}
+          </div>
+          ${rowsHtml}
+        `;
+      } else {
+        inner.innerHTML = `
+          <div class="rounded-lg bg-slate-900 border border-slate-800 p-4 text-xs text-slate-300">
+            このページ（${escapeHtml(getSlideMeta(slide, currentSlideIndex).badge)}）は「縦書き」表示モードまたは右パネルで編集してください。
+          </div>
+        `;
+      }
+    }
+
+    /* ============================================================
+       contenteditable イベント結び付け（IME対応・プレーンテキスト貼付）
+       ============================================================ */
+    function bindEditableHandlers(rootEl) {
+      if (!rootEl || isViewer) return;
+
+      rootEl.querySelectorAll('[contenteditable="true"]').forEach(el => {
+        el.addEventListener('paste', (e) => {
+          e.preventDefault();
+          const text = (e.clipboardData || window.clipboardData).getData('text/plain');
+          if (typeof document.execCommand === 'function') {
+            document.execCommand('insertText', false, text);
+          } else {
+            const sel = window.getSelection();
+            if (!sel || !sel.rangeCount) return;
+            sel.deleteFromDocument();
+            sel.getRangeAt(0).insertNode(document.createTextNode(text));
+          }
+        });
+
+        el.addEventListener('focus', () => {
+          if (el.dataset.blockId) {
+            focusedBlockId = el.dataset.blockId;
+            focusedField = el.dataset.field || 'text';
+          }
+        });
+
+        el.addEventListener('input', () => {
+          cleanEmptyEditable(el);
+          const slide = state.slides[currentSlideIndex];
+          const val = readEditableText(el);
+
+          if (el.dataset.blockId && slide.type === 'script') {
+            const blk = slide.blocks.find(b => b.id === el.dataset.blockId);
+            if (blk) {
+              blk[el.dataset.field] = val;
+              if (el.dataset.field === 'role') renderCharacterChips();
+              if (state.layoutMode === 'storyboard') {
+                syncStoryboardWidths(rootEl);
+              }
+              scheduleSave();
+            }
+          } else if (el.dataset.castId && slide.type === 'cast') {
+            const row = slide.rows.find(r => r.id === el.dataset.castId);
+            if (row) {
+              row[el.dataset.castField] = val;
+              if (el.dataset.castField === 'role') renderCharacterChips();
+              scheduleSave();
+            }
+          } else if (el.dataset.slideField) {
+            slide[el.dataset.slideField] = val;
+            scheduleSave();
+          }
+        });
+
+        // 役名欄で Enter を押したらセリフ本文へジャンプ（IME変換中は無視）
+        el.addEventListener('keydown', (e) => {
+          if (e.isComposing) return;
+          if (e.key === 'Enter' && el.dataset.field === 'role' && el.dataset.blockId) {
+            e.preventDefault();
+            const target = rootEl.querySelector(`[data-block-id="${el.dataset.blockId}"][data-field="text"]`);
+            if (target) placeCaretAtEnd(target);
+          }
+        });
+
+        el.addEventListener('blur', () => {
+          cleanEmptyEditable(el);
+          renderSlideList();
+          if (state.slides[currentSlideIndex]?.type === 'script' && state.layoutMode === 'storyboard') {
+            syncStoryboardWidths(rootEl);
+          }
+        });
       });
 
-      // ページインジケーター
-// ... existing code ...
+      // 登場人物チップのドラッグ＆ドロップ挿入
+      rootEl.querySelectorAll('[data-drop-zone="script"]').forEach(zone => {
+        zone.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          zone.style.background = 'rgba(245, 158, 11, 0.08)';
+        });
+        zone.addEventListener('dragleave', () => {
+          zone.style.background = '';
+        });
+        zone.addEventListener('drop', (e) => {
+          e.preventDefault();
+          zone.style.background = '';
+          const role = e.dataTransfer.getData('text/plain');
+          if (role) insertSerifWithRole(role);
+        });
+      });
+    }
+
+    /* ============================================================
+       編集アクション
+       ============================================================ */
+    function updateBlockFieldDirect(blockId, field, value) {
+      const slide = state.slides[currentSlideIndex];
+      if (!slide || slide.type !== 'script') return;
+      const blk = slide.blocks.find(b => b.id === blockId);
+      if (!blk) return;
+      blk[field] = value;
+      if (field === 'role') renderCharacterChips();
+      renderSlideList();
+      scheduleSave();
+    }
+
+    function updateCastFieldDirect(rowId, field, value) {
+      const slide = state.slides[currentSlideIndex];
+      if (!slide || slide.type !== 'cast') return;
+      const row = slide.rows.find(r => r.id === rowId);
+      if (!row) return;
+      row[field] = value;
+      if (field === 'role') renderCharacterChips();
+      renderSlideList();
+      scheduleSave();
+    }
+
+    function updateSlideFieldDirect(field, value) {
+      const slide = state.slides[currentSlideIndex];
+      if (!slide) return;
+      slide[field] = value;
+      scheduleSave();
+    }
+
+    function updateSlideField(field, value) {
+      const slide = state.slides[currentSlideIndex];
+      if (!slide || isViewer) return;
+      slide[field] = value;
+      const paper = document.getElementById('activeSlidePaper');
+      if (paper && viewMode === 'slide') {
+        const target = paper.querySelector(`[data-slide-field="${field}"]`);
+        if (target && document.activeElement !== target) target.textContent = value;
+      }
+      renderSlideList();
+      scheduleSave();
+    }
+
+    function focusBlock(blockId, field = 'text') {
+      requestAnimationFrame(() => {
+        if (viewMode === 'list') {
+          const sel = field === 'role' ? `[data-list-role="${blockId}"]` : `[data-list-text="${blockId}"]`;
+          const el = document.querySelector(sel);
+          if (el) el.focus();
+          return;
+        }
+        const el = document.querySelector(`#activeSlidePaper [data-block-id="${blockId}"][data-field="${field}"]`);
+        if (el) placeCaretAtEnd(el);
+      });
+    }
+
+    function addScriptBlock(type, extra = {}) {
+      if (isViewer) return;
+      let slide = state.slides[currentSlideIndex];
+      if (slide.type !== 'script') {
+        addSlide('script');
+        return;
+      }
+      pushHistory();
+      const newBlk = createBlock(type, extra);
+      const idx = focusedBlockId ? slide.blocks.findIndex(b => b.id === focusedBlockId) : -1;
+      if (idx >= 0) slide.blocks.splice(idx + 1, 0, newBlk);
+      else slide.blocks.push(newBlk);
+      focusedBlockId = newBlk.id;
+      renderAll();
+      scheduleSave();
+      focusBlock(newBlk.id, type === 'serif' && !extra.role ? 'role' : 'text');
+    }
+
+    function addBlockAfter(afterId, type) {
+      if (isViewer) return;
+      const slide = state.slides[currentSlideIndex];
+      if (slide.type !== 'script') return;
+      pushHistory();
+      const newBlk = createBlock(type);
+      const idx = slide.blocks.findIndex(b => b.id === afterId);
+      if (idx >= 0) slide.blocks.splice(idx + 1, 0, newBlk);
+      else slide.blocks.push(newBlk);
+      focusedBlockId = newBlk.id;
+      renderAll();
+      scheduleSave();
+      focusBlock(newBlk.id, type === 'serif' ? 'role' : 'text');
+    }
+
+    /* Ctrl+Enter：次の「役名：セリフ」行を追加して役名欄にカーソル */
+    function addSmartNextBlock() {
+      if (isViewer) return;
+      const slide = state.slides[currentSlideIndex];
+      if (slide.type !== 'script') {
+        addSlide('script');
+        return;
+      }
+      addScriptBlock('serif', { role: '', text: '' });
+    }
+
+    function insertSerifWithRole(role) {
+      if (isViewer) return;
+      addScriptBlock('serif', { role, text: '' });
+    }
+
+    function deleteBlock(blockId) {
+      if (isViewer) return;
+      const slide = state.slides[currentSlideIndex];
+      if (slide.type !== 'script') return;
+      if (slide.blocks.length <= 1) {
+        showToast('最低1行は必要です', 'warn');
+        return;
+      }
+      pushHistory();
+      const idx = slide.blocks.findIndex(b => b.id === blockId);
+      if (idx >= 0) {
+        slide.blocks.splice(idx, 1);
+        focusedBlockId = slide.blocks[Math.max(0, idx - 1)]?.id || null;
+        renderAll();
+        scheduleSave();
+      }
+    }
+
+    function moveBlock(blockId, delta) {
+      if (isViewer) return;
+      const slide = state.slides[currentSlideIndex];
+      if (slide.type !== 'script') return;
+      const idx = slide.blocks.findIndex(b => b.id === blockId);
+      const target = idx + delta;
+      if (idx < 0 || target < 0 || target >= slide.blocks.length) return;
+      pushHistory();
+      const [item] = slide.blocks.splice(idx, 1);
+      slide.blocks.splice(target, 0, item);
+      focusedBlockId = item.id;
+      renderAll();
+      scheduleSave();
+      focusBlock(item.id, item.type === 'serif' ? 'role' : 'text');
+    }
+
+    function cycleFocusedRole() {
+      if (isViewer) return;
+      const slide = state.slides[currentSlideIndex];
+      if (!slide || slide.type !== 'script') return;
+      const chars = getAllCharacters();
+      if (chars.length === 0) {
+        showToast('出演者欄または右パネルで役名を追加してください', 'warn');
+        return;
+      }
+      const blk = slide.blocks.find(b => b.id === focusedBlockId && b.type === 'serif')
+        || [...slide.blocks].reverse().find(b => b.type === 'serif');
+      if (!blk) return;
+      pushHistory();
+      const curIdx = chars.indexOf((blk.role || '').trim());
+      blk.role = chars[(curIdx + 1) % chars.length];
+      focusedBlockId = blk.id;
+      renderAll();
+      scheduleSave();
+      focusBlock(blk.id, 'text');
+    }
+
+    function addQuickCharacter() {
+      if (isViewer) return;
+      const inp = document.getElementById('quickCharInput');
+      const name = (inp?.value || '').trim();
+      if (!name) return;
+      if (!state.extraCharacters.includes(name)) {
+        pushHistory();
+        state.extraCharacters.push(name);
+        scheduleSave();
+      }
+      if (inp) inp.value = '';
+      renderCharacterChips();
+      showToast(`「${name}」を追加しました`, 'success');
+    }
+
+    /* 出演者表の行追加・削除 */
+    function addCastRow() {
+      if (isViewer) return;
+      const slide = state.slides[currentSlideIndex];
+      if (!slide || slide.type !== 'cast') return;
+      pushHistory();
+      const row = { id: uid('row'), role: '', actor: '', note: '' };
+      slide.rows.push(row);
+      renderAll();
+      scheduleSave();
+      requestAnimationFrame(() => {
+        const el = document.querySelector(`#activeSlidePaper [data-cast-id="${row.id}"][data-cast-field="role"]`);
+        if (el) placeCaretAtEnd(el);
+      });
+    }
+
+    function deleteCastRow(rowId) {
+      if (isViewer) return;
+      const slide = state.slides[currentSlideIndex];
+      if (!slide || slide.type !== 'cast') return;
+      if (slide.rows.length <= 1) {
+        showToast('最低1行は必要です', 'warn');
+        return;
+      }
+      pushHistory();
+      slide.rows = slide.rows.filter(r => r.id !== rowId);
+      renderAll();
+      scheduleSave();
+    }
+
+    /* ページ操作 */
+    function selectSlide(idx) {
+      if (idx < 0 || idx >= state.slides.length) return;
+      currentSlideIndex = idx;
+      focusedBlockId = null;
+      renderAll();
+    }
+
+    function prevSlide() {
+      if (currentSlideIndex > 0) selectSlide(currentSlideIndex - 1);
+    }
+
+    function nextSlide() {
+      if (currentSlideIndex < state.slides.length - 1) selectSlide(currentSlideIndex + 1);
+    }
+
+    function addSlide(type) {
+      if (isViewer) return;
+      pushHistory();
+      const newSlide = createBlankSlide(type);
+      state.slides.splice(currentSlideIndex + 1, 0, newSlide);
+      currentSlideIndex += 1;
+      focusedBlockId = newSlide.blocks?.[1]?.id || null;
+      renderAll();
+      scheduleSave();
+      if (type === 'script' && newSlide.blocks[1]) {
+        focusBlock(newSlide.blocks[1].id, 'role');
+      }
+    }
+
+    function duplicateCurrentSlide() {
+      if (isViewer) return;
+      pushHistory();
+      const copy = deepClone(state.slides[currentSlideIndex]);
+      copy.id = uid('sld');
+      if (Array.isArray(copy.blocks)) copy.blocks.forEach(b => { b.id = uid('blk'); });
+      if (Array.isArray(copy.rows)) copy.rows.forEach(r => { r.id = uid('row'); });
+      state.slides.splice(currentSlideIndex + 1, 0, copy);
+      currentSlideIndex += 1;
+      renderAll();
+      scheduleSave();
+      showToast('ページを複製しました', 'success');
+    }
+
+    function moveCurrentSlide(delta) {
+      if (isViewer) return;
+      const target = currentSlideIndex + delta;
+      if (target < 0 || target >= state.slides.length) return;
+      pushHistory();
+      const [item] = state.slides.splice(currentSlideIndex, 1);
+      state.slides.splice(target, 0, item);
+      currentSlideIndex = target;
+      renderAll();
+      scheduleSave();
+    }
+
+    function confirmDeleteCurrentSlide() {
+      if (isViewer) return;
+      if (state.slides.length <= 1) {
+        showToast('最後の1ページは削除できません', 'warn');
+        return;
+      }
+      openConfirm('ページの削除', `${currentSlideIndex + 1}ページ目を削除しますか？`, '削除する', () => {
+        pushHistory();
+        state.slides.splice(currentSlideIndex, 1);
+        currentSlideIndex = Math.max(0, Math.min(currentSlideIndex, state.slides.length - 1));
+        renderAll();
+        scheduleSave();
+        showToast('ページを削除しました', 'info');
+      });
+    }
+
+    function confirmResetProject() {
+      if (isViewer) return;
+      openConfirm('台本の初期化', '現在の台本を初期状態（表紙・出演者・本編1行のみ）に戻しますか？', '初期化する', () => {
+        pushHistory();
+        state = createDefaultState();
+        currentSlideIndex = 2;
+        focusedBlockId = state.slides[2].blocks[1]?.id || null;
+        renderAll();
+        scheduleSave(true);
+        showToast('台本を初期化しました', 'info');
+      });
+    }
+
+    /* 設定切替 */
+    function changeLayoutMode(mode) {
+      if (isViewer) return;
+      pushHistory();
+      state.layoutMode = mode;
+      renderAll();
+      scheduleSave();
+    }
+
+    function changeCameraMode(mode) {
+      if (isViewer) return;
+      pushHistory();
+      state.cameraMode = mode;
+      renderAll();
+      scheduleSave();
+    }
+
+    function changePaperSize(size) {
+      if (isViewer) return;
+      pushHistory();
+      state.paperSize = size;
+      renderAll();
+      scheduleSave();
+    }
+
+    function changePaperTheme(theme) {
+      if (isViewer) return;
+      pushHistory();
+      state.paperTheme = theme;
+      renderAll();
+      scheduleSave();
+    }
+
+    function changeScriptScale(val) {
+      state.scriptScale = parseFloat(val) || 1;
+      document.documentElement.style.setProperty('--script-scale', String(state.scriptScale));
+      const lbl = document.getElementById('scaleLabel');
+      if (lbl) lbl.textContent = `${Math.round(state.scriptScale * 100)}%`;
+      syncStoryboardWidths(document.getElementById('activeSlidePaper'));
+      fitPaperToStage();
+      if (!isViewer) scheduleSave();
+    }
+
+    function toggleCurrentSlideOrientation() {
+      if (isViewer) return;
+      const slide = state.slides[currentSlideIndex];
+      if (!slide || slide.type === 'script') return;
+      pushHistory();
+      slide.orientation = slide.orientation === 'horizontal' ? 'vertical' : 'horizontal';
+      renderAll();
+      scheduleSave();
+    }
+
+    function toggleViewMode() {
+      viewMode = viewMode === 'slide' ? 'list' : 'slide';
+      renderAll();
+    }
+
+    /* ============================================================
+       エクスポート・インポート・印刷
+       ============================================================ */
+    function safeFilename(name) {
+      return (name || 'script').replace(/[\\/:*?"<>|]/g, '_').trim() || 'script';
+    }
+
+    function downloadJson() {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${safeFilename(state.title)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast('JSONファイルを保存しました', 'success');
+    }
+
+    function triggerJsonImport() {
+      document.getElementById('jsonFileInput')?.click();
+    }
+
+    function handleJsonImport(event) {
+      const file = event.target.files?.[0];
+      event.target.value = '';
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result || ''));
+          pushHistory();
+          state = normalizeState(parsed);
+          currentSlideIndex = 0;
+          renderAll();
+          scheduleSave(true);
+          showToast('JSONファイルを読み込みました', 'success');
+        } catch (err) {
+          showToast('JSONファイルの形式が正しくありません', 'error');
+        }
+      };
+      reader.readAsText(file, 'utf-8');
+    }
+
+    function exportTxt() {
+      const lines = [`【${state.title || '無題の台本'}】`, ''];
+      let sceneNo = 0;
+      state.slides.forEach((sl, idx) => {
+        if (sl.type === 'cover') {
+          lines.push(`--- 表紙 ---`);
+          if (sl.subtitle) lines.push(sl.subtitle);
+          if (sl.title) lines.push(sl.title);
+          if (sl.author) lines.push(sl.author);
+          if (sl.meta) lines.push(sl.meta);
+          lines.push('');
+        } else if (sl.type === 'cast') {
+          lines.push(`--- ${sl.heading || '出演者'} ---`);
+          (sl.rows || []).forEach(r => {
+            if (r.role || r.actor || r.note) {
+              lines.push(`${r.role} / ${r.actor}${r.note ? ` (${r.note})` : ''}`);
+            }
+          });
+          lines.push('');
+        } else if (sl.type === 'memo') {
+          lines.push(`--- ${sl.heading || 'メモ'} ---`);
+          if (sl.text) lines.push(sl.text);
+          lines.push('');
+        } else if (sl.type === 'script') {
+          lines.push(`=== P.${idx + 1} ===`);
+          (sl.blocks || []).forEach(b => {
+            if (b.type === 'pillar') {
+              sceneNo += 1;
+              lines.push(`\n[${sceneNo}] ${b.text}`);
+            } else if (b.type === 'serif') {
+              lines.push(`${b.role}：${b.text}`);
+            } else if (b.type === 'togaki') {
+              lines.push(`　${b.text}`);
+            } else {
+              lines.push(`※ ${b.text}`);
+            }
+          });
+          if (sl.cameraNote) lines.push(`［撮影方法］${sl.cameraNote}`);
+          lines.push('');
+        }
+      });
+
+      const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${safeFilename(state.title)}.txt`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast('TXTファイルを書き出しました', 'success');
+    }
+
+    function printAllSlides() {
+      const pc = document.getElementById('printContainer');
+      if (!pc) return;
+      updateDynamicPrintStyle();
+      pc.innerHTML = state.slides.map((sl, idx) =>
+        `<div class="print-page slide-paper ${state.paperTheme} ${state.paperSize}">${buildSlideInnerHtml(sl, idx, true)}</div>`
+      ).join('');
+
+      // display:none の状態では scrollWidth が 0 になるため、一時的に画面外で実寸計測してから印刷する
+      pc.style.cssText = 'display:block;position:fixed;left:-99999px;top:0;visibility:hidden;';
+      pc.querySelectorAll('.slide-paper').forEach(p => syncStoryboardWidths(p));
+      pc.style.cssText = '';
+
+      setTimeout(() => {
+        window.print();
+      }, 150);
+    }
+
+    /* ============================================================
+       プロジェクト一覧・表示名変更モーダル
+       ============================================================ */
+    function openProjectsModal() {
+      const dnInput = document.getElementById('displayNameInput');
+      if (dnInput) dnInput.value = userDisplayName;
+      renderProjectsList();
+      document.getElementById('projectsModal')?.classList.remove('hidden');
+    }
+
+    function saveDisplayName() {
+      const dnInput = document.getElementById('displayNameInput');
+      const name = (dnInput?.value || '').trim();
+      if (!name) {
+        showToast('表示名を入力してください', 'warn');
+        return;
+      }
+      userDisplayName = name;
+      try {
+        localStorage.setItem(STORAGE_KEYS.DISPLAY_NAME, name);
+      } catch (err) {
+        console.warn(err);
+      }
+      showToast(`表示名を「${name}」に変更しました`, 'success');
+    }
+
+    function renderProjectsList() {
+      const container = document.getElementById('projectsListContainer');
+      if (!container) return;
+      const entries = Object.entries(projects).sort((a, b) => (b[1]?.updatedAt || 0) - (a[1]?.updatedAt || 0));
+      container.innerHTML = entries.map(([id, proj]) => {
+        const isActive = id === activeProjectId;
+        const dt = proj?.updatedAt ? new Date(proj.updatedAt).toLocaleString('ja-JP') : '';
+        return `
+          <div class="p-3 rounded-lg border flex items-center justify-between gap-2 ${isActive ? 'bg-slate-800 border-amber-500/60' : 'bg-slate-900 border-slate-800'}">
+            <button type="button" onclick="switchProject('${id}')" class="flex-1 min-w-0 text-left">
+              <div class="text-xs font-semibold text-slate-100 truncate">${escapeHtml(proj?.title || '無題の台本')}</div>
+              <div class="text-[10px] text-slate-400 mt-0.5">${proj?.slides?.length || 0}頁 · 更新: ${escapeHtml(dt)}</div>
+            </button>
+            <div class="flex items-center gap-1 shrink-0">
+              <button onclick="duplicateProject('${id}')" class="w-7 h-7 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-[10px]" title="複製"><i class="fa-regular fa-copy"></i></button>
+              <button onclick="confirmDeleteProject('${id}')" class="w-7 h-7 rounded bg-slate-800 hover:bg-rose-900/60 border border-slate-700 text-rose-300 text-[10px]" title="削除"><i class="fa-regular fa-trash-can"></i></button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function createNewProject() {
+      saveProjectsToLocal();
+      const newId = uid('proj');
+      const fresh = createDefaultState();
+      projects[newId] = fresh;
+      activeProjectId = newId;
+      state = normalizeState(fresh);
+      currentSlideIndex = 2;
+      undoStack = [];
+      redoStack = [];
+      updateUrlRoomParam(newId);
+      saveProjectsToLocal();
+      renderAll();
+      renderProjectsList();
+      if (firebaseConnected) subscribeToRoom(newId, false);
+      showToast('新しい台本を作成しました', 'success');
+    }
+
+    function switchProject(id) {
+      if (!projects[id]) return;
+      saveProjectsToLocal();
+      activeProjectId = id;
+      state = normalizeState(projects[id]);
+      currentSlideIndex = 0;
+      undoStack = [];
+      redoStack = [];
+      updateUrlRoomParam(id);
+      saveProjectsToLocal();
+      renderAll();
+      closeModal('projectsModal');
+      if (firebaseConnected) subscribeToRoom(id, false);
+      showToast(`「${state.title}」を開きました`, 'info');
+    }
+
+    function duplicateProject(id) {
+      const src = projects[id];
+      if (!src) return;
+      const newId = uid('proj');
+      const copy = normalizeState(src);
+      copy.title = `${copy.title} (コピー)`;
+      copy.updatedAt = Date.now();
+      projects[newId] = copy;
+      saveProjectsToLocal();
+      renderProjectsList();
+      showToast('台本を複製しました', 'success');
+    }
+
+    function confirmDeleteProject(id) {
+      if (Object.keys(projects).length <= 1) {
+        showToast('最後の台本は削除できません', 'warn');
+        return;
+      }
+      openConfirm('台本の削除', `「${projects[id]?.title || '無題の台本'}」を端末から削除しますか？`, '削除する', () => {
+        delete projects[id];
+        if (activeProjectId === id) {
+          activeProjectId = Object.keys(projects)[0];
+          state = normalizeState(projects[activeProjectId]);
+          currentSlideIndex = 0;
+          if (firebaseConnected) subscribeToRoom(activeProjectId, false);
+        }
+        saveProjectsToLocal();
+        renderAll();
+        renderProjectsList();
+        showToast('台本を削除しました', 'info');
+      });
+    }
+
+    function updateUrlRoomParam(roomId) {
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set('room', roomId);
+        url.searchParams.delete('role');
+        url.hash = '';
+        window.history.replaceState({}, '', url.toString());
+      } catch (err) {
+        console.warn(err);
+      }
+    }
+
+    /* ============================================================
+       共有リンク & Firebaseリアルタイム同時編集
+       ============================================================ */
+    function openShareModal() {
+      const input = document.getElementById('firebaseConfigInput');
+      if (input && firebaseConfigSaved) {
+        input.value = JSON.stringify(firebaseConfigSaved);
+      }
+      updateShareModalUI();
+      document.getElementById('shareModal')?.classList.remove('hidden');
+    }
+
+    function updateShareModalUI() {
+      const lbl = document.getElementById('shareModeLabel');
+      const hint = document.getElementById('shareModeHint');
+      if (!lbl || !hint) return;
+      if (firebaseConnected) {
+        lbl.textContent = 'Firebaseリアルタイム同期';
+        lbl.className = 'text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300';
+        hint.textContent = '現在Firebaseに接続済みです！コピーされる短いリンクと、下のJSONをメンバーに送れば同時編集できます。';
+      } else {
+        lbl.textContent = 'URL埋め込み共有';
+        lbl.className = 'text-[10px] px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300';
+        hint.textContent = 'Firebase未接続時はリンクの中に台本データが埋め込まれます。離れた端末でリアルタイム同時編集したい場合は、下のFirebase設定を接続してからコピーしてください。';
+      }
+    }
+
+    async function copyShareLink(role) {
+      try {
+        const base = window.location.origin === 'null'
+          ? window.location.href.split('?')[0].split('#')[0]
+          : `${window.location.origin}${window.location.pathname}`;
+
+        let shareUrl = `${base}?room=${encodeURIComponent(activeProjectId)}&role=${role}`;
+        let modeNote = '（Firebaseリアルタイム同期）';
+
+        if (!firebaseConnected) {
+          const encoded = utf8ToBase64Url(JSON.stringify(state));
+          shareUrl += `#data=${encoded}`;
+          modeNote = '（URL埋め込み共有）';
+        }
+
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(shareUrl);
+          showToast(`${role === 'editor' ? '編集可' : '閲覧のみ'}リンクをコピーしました ${modeNote}`, 'success');
+        } else {
+          const ta = document.createElement('textarea');
+          ta.value = shareUrl;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          ta.remove();
+          showToast(`${role === 'editor' ? '編集可' : '閲覧のみ'}リンクをコピーしました ${modeNote}`, 'success');
+        }
+      } catch (err) {
+        console.error(err);
+        showToast('リンクのコピーに失敗しました', 'error');
+      }
+    }
+
+    async function saveAndConnectFirebase() {
+      const raw = (document.getElementById('firebaseConfigInput')?.value || '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+      let parsed = null;
+      try {
+        parsed = JSON.parse(raw);
+      } catch (err) {
+        showToast('JSON形式が正しくありません', 'error');
+        return;
+      }
+
+      if (!parsed || typeof parsed !== 'object' || !parsed.apiKey || !parsed.projectId) {
+        showToast('apiKey と projectId が必要です', 'error');
+        return;
+      }
+
+      const ok = await initFirebaseWithConfig(parsed, true);
+      if (ok) {
+        firebaseConfigSaved = parsed;
+        try {
+          localStorage.setItem(STORAGE_KEYS.FIREBASE_CFG, JSON.stringify(parsed));
+        } catch (err) {
+          console.warn(err);
+        }
+        updateShareModalUI();
+        showToast('Firebaseに接続しました！', 'success');
+      }
+    }
+
+    function disconnectFirebase() {
+      if (roomUnsubscribe) {
+        try { roomUnsubscribe(); } catch (err) { console.warn(err); }
+        roomUnsubscribe = null;
+      }
+      firebaseConnected = false;
+      firebaseConfigSaved = null;
+      try {
+        localStorage.removeItem(STORAGE_KEYS.FIREBASE_CFG);
+      } catch (err) {
+        console.warn(err);
+      }
+      const input = document.getElementById('firebaseConfigInput');
+      if (input) input.value = '';
+      updateSyncBadge('ローカル保存', 'slate');
+      updateShareModalUI();
+      showToast('Firebase接続を解除しました（ローカル保存に戻りました）', 'info');
+    }
+
+    async function initFirebaseWithConfig(cfg, showErrorToast = false) {
+      try {
+        const [{ initializeApp, getApps, deleteApp }, authMod, fsMod] = await Promise.all([
+          import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-app.js`),
+          import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-auth.js`),
+          import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-firestore.js`)
+        ]);
+
+        if (firebaseApp) {
+          try {
+            if (roomUnsubscribe) { roomUnsubscribe(); roomUnsubscribe = null; }
+            await deleteApp(firebaseApp);
+          } catch (cleanErr) {
+            console.warn(cleanErr);
+          }
+          firebaseApp = null;
+        }
+
+        const appName = `daihon_sync_${cfg.projectId}`;
+        const existing = getApps().find(a => a.name === appName);
+        firebaseApp = existing || initializeApp(cfg, appName);
+        firebaseAuth = authMod.getAuth(firebaseApp);
+        firebaseDb = fsMod.getFirestore(firebaseApp);
+        firebaseFns = fsMod;
+
+        if (!firebaseAuth.currentUser) {
+          await authMod.signInAnonymously(firebaseAuth);
+        }
+
+        firebaseConnected = true;
+        updateSyncBadge('同期中…', 'amber');
+        await subscribeToRoom(activeProjectId, true);
+        updateShareModalUI();
+        return true;
+      } catch (err) {
+        console.error('Firebase初期化に失敗:', err);
+        firebaseConnected = false;
+        updateSyncBadge('ローカル保存', 'slate');
+        if (showErrorToast) {
+          showToast('接続に失敗しました。設定を確認してください', 'error');
+        }
+        return false;
+      }
+    }
+
+    function getRoomDocRef(roomId) {
+      return firebaseFns.doc(firebaseDb, 'artifacts', 'daihon-maker', 'public', 'data', 'script_rooms', roomId);
+    }
+
+    async function subscribeToRoom(roomId, allowInitialUpload = true) {
+      if (!firebaseConnected || !firebaseDb || !firebaseFns) return;
+      if (roomUnsubscribe) {
+        try { roomUnsubscribe(); } catch (err) { console.warn(err); }
+        roomUnsubscribe = null;
+      }
+
+      const ref = getRoomDocRef(roomId);
+
+      // 招待参加者が空台本で主催者データを上書きしないよう先に getDoc で確認
+      try {
+        const snap = await firebaseFns.getDoc(ref);
+        if (snap.exists()) {
+          const data = snap.data();
+          if (data && data.payload) {
+            isApplyingRemote = true;
+            state = normalizeState(JSON.parse(data.payload));
+            projects[activeProjectId] = deepClone(state);
+            saveProjectsToLocal();
+            renderAll();
+            isApplyingRemote = false;
+            updateSyncBadge('同期済み', 'emerald');
+          }
+        } else if (allowInitialUpload && !isViewer) {
+          await pushStateToRoom();
+        }
+      } catch (err) {
+        console.error('初期同期エラー:', err);
+        updateSyncBadge('同期エラー', 'rose');
+      }
+
+      roomUnsubscribe = firebaseFns.onSnapshot(ref, (snap) => {
+        if (!snap.exists()) return;
+        const data = snap.data();
+        if (!data || !data.payload) return;
+        if (data.clientId === clientId) {
+          updateSyncBadge('同期済み', 'emerald');
+          return;
+        }
+        try {
+          isApplyingRemote = true;
+          state = normalizeState(JSON.parse(data.payload));
+          projects[activeProjectId] = deepClone(state);
+          saveProjectsToLocal();
+          renderAll();
+          const who = data.updatedBy || 'メンバー';
+          updateSyncBadge(`${who}が更新`, 'sky');
+        } catch (err) {
+          console.error('受信データ反映エラー:', err);
+        } finally {
+          isApplyingRemote = false;
+        }
+      }, (err) => {
+        console.error('リアルタイム監視エラー:', err);
+        updateSyncBadge('同期エラー', 'rose');
+      });
+    }
+
+    async function pushStateToRoom() {
+      if (!firebaseConnected || !firebaseDb || !firebaseFns || isViewer) return;
+      try {
+        updateSyncBadge('同期中…', 'amber');
+        const ref = getRoomDocRef(activeProjectId);
+        await firebaseFns.setDoc(ref, {
+          payload: JSON.stringify(state),
+          updatedAt: Date.now(),
+          updatedBy: userDisplayName || '編集者',
+          clientId
+        }, { merge: true });
+        updateSyncBadge('同期済み', 'emerald');
+      } catch (err) {
+        console.error('クラウド保存エラー:', err);
+        updateSyncBadge('同期エラー', 'rose');
+      }
+    }
+
+    /* ============================================================
+       グローバルキーボードショートカット
+       ============================================================ */
+    function setupGlobalKeyboard() {
+      document.addEventListener('keydown', (e) => {
+        if (e.isComposing) return;
+
+        if (e.key === 'Escape') {
+          ['projectsModal', 'shareModal', 'shortcutsModal', 'confirmModal'].forEach(closeModal);
+          return;
+        }
+
+        const mod = e.ctrlKey || e.metaKey;
+
+        if (mod && !e.altKey && e.key.toLowerCase() === 'z') {
+          const activeTag = document.activeElement?.tagName;
+          if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
+          e.preventDefault();
+          if (e.shiftKey) redo();
+          else undo();
+          return;
+        }
+        if (mod && !e.altKey && e.key.toLowerCase() === 'y') {
+          const activeTag = document.activeElement?.tagName;
+          if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
+          e.preventDefault();
+          redo();
+          return;
+        }
+
+        if (mod && e.key === 'Enter' && !isViewer) {
+          e.preventDefault();
+          addSmartNextBlock();
+          return;
+        }
+
+        if (e.altKey && !mod) {
+          const k = e.key.toLowerCase();
+          if (k === 'v') {
+            e.preventDefault();
+            toggleViewMode();
+            return;
+          }
+          if (k === '/' || e.key === '?') {
+            e.preventDefault();
+            document.getElementById('shortcutsModal')?.classList.remove('hidden');
+            return;
+          }
+          if (isViewer) return;
+
+          if (k === '1') { e.preventDefault(); addScriptBlock('pillar'); }
+          else if (k === '2') { e.preventDefault(); addScriptBlock('togaki'); }
+          else if (k === '3' || k === 's') { e.preventDefault(); addScriptBlock('serif'); }
+          else if (k === '4') { e.preventDefault(); addScriptBlock('memo'); }
+          else if (k === 'n') { e.preventDefault(); addSlide('script'); }
+          else if (k === 'r') { e.preventDefault(); cycleFocusedRole(); }
+          else if (e.key === 'ArrowUp' && focusedBlockId) { e.preventDefault(); moveBlock(focusedBlockId, -1); }
+          else if (e.key === 'ArrowDown' && focusedBlockId) { e.preventDefault(); moveBlock(focusedBlockId, 1); }
+        }
+      });
+    }
+
+    /* ============================================================
+       PWA 簡易マニフェスト登録（http/https のみ安全に実行）
+       ============================================================ */
+    function setupPwaManifest() {
+      try {
+        if (!/^https?:$/.test(window.location.protocol)) return;
+        const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192"><rect width="192" height="192" rx="36" fill="#0f172a"/><rect x="44" y="34" width="104" height="124" rx="8" fill="#f59e0b"/><rect x="58" y="48" width="76" height="96" rx="4" fill="#0f172a"/><path d="M112 62v68M94 62v68M76 62v46" stroke="#fbbf24" stroke-width="6" stroke-linecap="round"/></svg>`;
+        const iconUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(iconSvg)}`;
+        const manifest = {
+          name: 'スライド式縦書き台本メーカー',
+          short_name: '台本メーカー',
+          start_url: window.location.pathname,
+          display: 'standalone',
+          background_color: '#0b1120',
+          theme_color: '#0f172a',
+          icons: [{ src: iconUrl, sizes: '192x192', type: 'image/svg+xml' }]
+        };
+        const blob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+        const link = document.createElement('link');
+        link.rel = 'manifest';
+        link.href = URL.createObjectURL(blob);
+        document.head.appendChild(link);
+      } catch (err) {
+        console.warn('PWAマニフェスト初期化をスキップ:', err);
+      }
+    }
+
+    /* ============================================================
+       起動処理（URLパラメータ解析・初期描画・Firebase自動接続）
+       ============================================================ */
+    function bootstrap() {
+      loadAllFromLocal();
+
+      const params = new URLSearchParams(window.location.search);
+      const roomParam = params.get('room');
+      const roleParam = params.get('role');
+
+      if (roleParam === 'viewer') {
+        isViewer = true;
+        document.body.classList.add('is-viewer');
+        document.getElementById('viewerProjectTitle')?.classList.remove('hidden');
+        document.getElementById('viewerBadge')?.classList.remove('hidden');
+      }
+
+      if (roomParam) {
+        activeProjectId = roomParam;
+        if (projects[roomParam]) {
+          state = normalizeState(projects[roomParam]);
+        } else {
+          state = createDefaultState();
+          projects[roomParam] = deepClone(state);
+        }
+      }
+
+      if (window.location.hash && window.location.hash.startsWith('#data=')) {
+        try {
+          const rawData = window.location.hash.slice(6);
+          const decoded = JSON.parse(base64UrlToUtf8(rawData));
+          state = normalizeState(decoded);
+          if (!isViewer) saveProjectsToLocal();
+          showToast('共有リンクから台本を読み込みました', 'success');
+        } catch (err) {
+          console.warn('共有データのデコードに失敗:', err);
+        }
+      }
+
+      document.getElementById('projectTitleInput')?.addEventListener('input', (e) => {
+        if (isViewer) return;
+        state.title = e.target.value;
+        renderSlideList();
+        scheduleSave();
+      });
+
+      currentSlideIndex = Math.min(2, state.slides.length - 1);
+
+      setupGlobalKeyboard();
+      setupPwaManifest();
+      renderAll();
+
       const stageEl = document.getElementById('slideStage');
       if (stageEl && typeof ResizeObserver !== 'undefined') {
         const ro = new ResizeObserver(() => fitPaperToStage());
@@ -201,9 +3596,13 @@
         }
         fitPaperToStage();
       });
+
+      if (firebaseConfigSaved && firebaseConfigSaved.apiKey && firebaseConfigSaved.projectId) {
+        initFirebaseWithConfig(firebaseConfigSaved, false);
+      }
     }
 
     bootstrap();
   </script>
-</body>
-</html>
+
+</body></html>
